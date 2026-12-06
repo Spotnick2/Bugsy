@@ -490,7 +490,11 @@ most 8 involved addons as name (≤ 64 bytes) and version (≤ 32 bytes), with `
 ["all evidence: report too large"]`. Its encoded size is checked too (escaping can expand a
 string up to 6×; the caps keep it under 16 KB). If even that check fails, preparation fails
 explicitly: the window says the report could not be built, and nothing is offered to copy.
-Every step taken is listed in `privacy.trimmed`. The encoder writes valid UTF-8
+Every step taken is listed in `privacy.trimmed`, the locals step only when it removed some: it
+replaces locals that are there, and a marker keeps its reason (#43). What a report says about
+locals follows its fitted occurrences, never the setting, which may have changed since they were
+captured: `privacy.localsIncluded` is set on what fits, and the Markdown's "Not included" gives
+the occurrences' own reasons (`not captured: the setting was off`). The encoder writes valid UTF-8
 (an invalid byte becomes U+FFFD) and escapes control characters.
 
 Redaction (export only): the player's character and realm names are replaced by `<player>` and

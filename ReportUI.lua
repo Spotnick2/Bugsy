@@ -428,7 +428,7 @@ local function refreshReview(v, d)
     local dest = out.destination or {}
     R.destination.body:SetText(dest.known and ns.UI.escape(dest.url) or ReportUI.TEXT.unknownDestination)
     R.privacy.head:SetText(L["Privacy"])
-    R.privacy.body:SetText(ReportUI.TEXT.privacy .. (out.localsIncluded and ("\n" .. L["It includes local variables (the setting is on)."]) or ""))
+    R.privacy.body:SetText(ReportUI.TEXT.privacy .. (out.localsIncluded and ("\n" .. L["It includes local variables captured with this error."]) or ""))
     local y = 0
     for _, key in ipairs({ "addon", "description", "attached", "environment", "destination", "privacy" }) do
         local r = R[key]

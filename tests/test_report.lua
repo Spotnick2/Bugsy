@@ -208,6 +208,86 @@ check(not mjson:find(":{}", 1, true) or mjson:find('"suppressed":{', 1, true), "
 eq(Json.encode({ explanations = {}, versions = {} }, { arrays = { explanations = true } }),
     '{"explanations":[],"versions":{}}', "only the named keys become arrays")
 
+-- Locals: what the report says and shares follows the evidence in it, never the setting (#43).
+-- Each case goes through the window's path (Model.Render): the review's flag, the Markdown,
+-- the JSON and the short text from one render.
+local Model = ns.Model
+local function problemTitled(text)
+    for _, q in ipairs(Store.List("all", true)) do if q.title:find(text, 1, true) then return q end end
+end
+local function rendered(q)
+    local out = Model.Render(Model.NewDraft("problem", q.id))
+    check(out.markdown and out.json, "rendered: " .. tostring(out.error))
+    local notIncluded = out.markdown:match("\n### Not included\n%- ([^\n]*)")
+    return out, parseJson(out.json), notIncluded
+end
+local ON_LOCALS = "onLocal = 43\n" .. string.rep("x", 1500)
+
+-- On, then off: the locals captured while on are shared, and said to be.
+check(ns.Bugsy.SetSetting("locals", true), "locals turned on")
+WoW.locals = ON_LOCALS
+WoW.stack = stackAt("TestAddon", "Core.lua", 50)
+WoW.raise("Interface/AddOns/TestAddon/Core.lua:50: captured with locals on")
+WoW.advance(0)
+check(ns.Bugsy.SetSetting("locals", false), "locals turned off")
+local onP = problemTitled("captured with locals on")
+eq(onP and onP.first[1].locals, ON_LOCALS, "the problem kept its locals")
+local out, pj, nots = rendered(onP)
+eq(out.localsIncluded, true, "on→off: the review says locals are included")
+eq(pj.privacy.localsIncluded, true, "on→off: so does the JSON")
+eq(#pj.occurrences, 1, "one occurrence")
+eq(pj.occurrences[1].locals, ON_LOCALS, "and the JSON shares them")
+check(out.markdown:find("\nLocals:\n    onLocal = 43\n    x", 1, true), "the Markdown shares them")
+check(out.markdown:find("· locals setting off now\n", 1, true), "the header names the setting as it is now")
+eq(nots, nil, "on→off: nothing listed as not included (no 'locals (off)')")
+check(not out.markdown:find("locals (", 1, true), "no locals disclosure contradicts the evidence")
+check(not out.short:find("onLocal", 1, true), "the short text never carries locals")
+
+-- Off, then on: no locals in the evidence, whatever the setting says now.
+WoW.stack = stackAt("TestAddon", "Core.lua", 60)
+WoW.raise("Interface/AddOns/TestAddon/Core.lua:60: captured with locals off")
+WoW.advance(0)
+check(ns.Bugsy.SetSetting("locals", true), "locals turned on")
+local offP = problemTitled("captured with locals off")
+out, pj, nots = rendered(offP)
+eq(out.localsIncluded, false, "off→on: the review says nothing about locals")
+eq(pj.privacy.localsIncluded, false, "off→on: the JSON has no locals")
+eq(pj.occurrences[1].locals.reason, "off", "the occurrence says why")
+check(not out.markdown:find("Locals:", 1, true), "the Markdown shows none")
+check(out.markdown:find("· locals setting on now\n", 1, true), "the header names the setting as it is now")
+eq(nots, "locals (not captured: the setting was off)", "off→on: Not included says why, from the occurrence")
+check(ns.Bugsy.SetSetting("locals", false), "locals off again")
+
+-- Too large: the fitter removes the locals, and every text says so.
+local realMax = Report.MAX_BYTES
+Report.MAX_BYTES = #rendered(onP).json - 200   -- the locals step alone makes it fit
+out, pj, nots = rendered(onP)
+Report.MAX_BYTES = realMax
+eq(pj.privacy.trimmed[1], "locals", "trimmed: the locals step")
+eq(#pj.privacy.trimmed, 1, "and only it")
+eq(pj.privacy.localsIncluded, false, "trimmed: the JSON no longer says locals are included")
+eq(out.localsIncluded, false, "nor does the review")
+eq(pj.occurrences[1].locals.reason, "trimmed", "the occurrence says they were trimmed")
+check(not out.json:find("onLocal", 1, true) and not out.markdown:find("onLocal", 1, true), "neither text has them")
+check(not out.markdown:find("Locals:", 1, true), "no Locals block")
+eq(nots, "trimmed: locals", "Not included: the trim, once, and no 'locals (off)'")
+-- Smaller still: the minimal report shares no evidence at all.
+Report.MAX_BYTES = 100
+out, pj = rendered(onP)
+Report.MAX_BYTES = realMax
+eq(pj.privacy.trimmed[1], "all evidence: report too large", "the minimal report")
+eq(pj.privacy.localsIncluded, false, "minimal: no locals included")
+eq(out.localsIncluded, false, "minimal: the review agrees")
+-- Nothing to trim: the step changes nothing and isn't listed.
+local noLocals = Report.ForProblem(offP)
+noLocals.attribution.pad = string.rep("p", Report.MAX_BYTES)
+Report.Fit(noLocals)   -- every step runs (then the minimal report): its list is on the table
+eq(noLocals.privacy.trimmed[1], Report.TRIM_STEPS[2][1], "no locals: 'trimmed: locals' isn't claimed")
+eq(noLocals.occurrences[1].locals.reason, "off", "and the occurrence keeps its own reason")
+eq(Report.LocalsNotIncluded({ problem = { kind = "error" }, occurrences = {
+    { locals = { unavailable = true, reason = "off" } }, { locals = "a = 1" }, { locals = { unavailable = true, reason = "off" } } } }),
+    "locals (in the JSON version only)", "locals only between the first and latest: the Markdown says where")
+
 -- Wording: nothing may say a report was sent or submitted.
 for _, file in ipairs(tocFiles()) do
     local f = io.open(file, "rb"); local src = f:read("*a"); f:close()

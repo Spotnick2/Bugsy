@@ -1,6 +1,6 @@
-## Bugsy report BGY-4e1c0813-9c20
+## Bugsy report BGY-14df830a-b9b2
 **OtherAddon 0.9** · reported by the player · 2025-11-17 17:20 UTC
-Client Forever 1.60.1 (70959), enUS · captured native · locals off
+Client Forever 1.60.1 (70959), enUS · captured native · locals setting off now
 
 ### What the player saw
 - Happened: Tab empty
@@ -12,4 +12,4 @@ Client Forever 1.60.1 (70959), enUS · captured native · locals off
 - Installed when this report was prepared: OtherAddon 0.9
 
 ### Not included
-- locals (off)
+- locals (not captured: player report)
