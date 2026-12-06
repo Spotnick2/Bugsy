@@ -332,7 +332,9 @@ local function minimal(r)
     local cap = r.capture or {}
     local hp = type(cap.health) == "table" and type(cap.health.pause) == "table" and cap.health.pause or nil
     local fw = type(cap.forward) == "table" and cap.forward or nil
+    -- the setting too: the header names it, and a missing one would read as off (Codex, #63)
     local capture = { mode = s(cap.mode, 16) }
+    if type(cap.localsEnabled) == "boolean" then capture.localsEnabled = cap.localsEnabled end
     if hp then
         capture.health = { pause = { status = s(hp.status, 16), evidence = s(hp.evidence, 16), at = n(hp.at),
             session = n(hp.session), observedCalls = n(hp.observedCalls), deliveredAfter = n(hp.deliveredAfter),
@@ -406,6 +408,13 @@ local function shownOccurrences(r)
     return #occ == 1 and { occ[1] } or { occ[1], occ[#occ] }
 end
 
+-- Why an occurrence has no locals, as a reader can follow it; other reasons are said as stored.
+Report.LOCALS_WHY = {
+    off = "the setting was off",
+    event = "warnings and blocked actions have none",
+    top = "captured briefly under the rate limit",
+}
+
 -- The "Not included" entry for locals, from the occurrences in the report (#43); nil when
 -- the Markdown shows locals, or when "trimmed: locals" (or the minimal report) says it already.
 function Report.LocalsNotIncluded(r)
@@ -418,9 +427,11 @@ function Report.LocalsNotIncluded(r)
         local l = o.locals
         local why = type(l) == "table" and type(l.reason) == "string" and l.reason or "none"
         if type(l) == "table" and l.restricted then why = "restricted" end
+        -- an event never has locals; samples saved before #63 give the tier ("full") as the reason
+        if why ~= "off" and why ~= "trimmed" and (o.entry == "event" or o.stackOrigin == "event") then why = "event" end
         if why ~= "trimmed" and not seen[why] then
             seen[why] = true
-            reasons[#reasons + 1] = why == "off" and "the setting was off" or why
+            reasons[#reasons + 1] = Report.LOCALS_WHY[why] or why
         end
     end
     return #reasons > 0 and ("locals (not captured: " .. concat(reasons, ", ") .. ")") or nil
@@ -442,10 +453,12 @@ function Report.Markdown(r)
             p.countIncomplete and "at least " or "", p.count or 0, (p.count == 1) and "" or "s",
             when(p.firstSeen), when(p.lastSeen)))
     end
-    -- the setting as it is now; what the evidence holds is in each occurrence and Not included (#43)
-    add(format("Client Forever %s (%s), %s · captured %s · locals setting %s now", tostring(c.version), tostring(c.build),
+    -- the setting as it is now; what the evidence holds is in each occurrence and Not included (#43).
+    -- Not known, it isn't said (Codex, #63).
+    local setting = r.capture and r.capture.localsEnabled
+    add(format("Client Forever %s (%s), %s · captured %s%s", tostring(c.version), tostring(c.build),
         tostring(c.locale), r.capture and r.capture.mode or "?",
-        (r.capture and r.capture.localsEnabled) and "on" or "off"))
+        type(setting) == "boolean" and (" · locals setting " .. (setting and "on" or "off") .. " now") or ""))
     -- rendered from the structured fields, so a minimal report shows them too
     local hp = r.capture and type(r.capture.health) == "table" and r.capture.health.pause
     if type(hp) == "table" then

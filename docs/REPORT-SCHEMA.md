@@ -10,7 +10,9 @@ Conventions:
 - Times are Unix seconds (`time()`) from the player's clock. `uptime` is `GetTime()`.
 - A field Bugsy could not read is a **marker** instead of its value:
   `{ "restricted": true, "reason": "secret" | "inaccessible" }`,
-  `{ "unavailable": true, "reason": "<why>" }` (not captured: locals off, tier, provider), or
+  `{ "unavailable": true, "reason": "<why>" }` (not captured: locals off, tier, provider;
+  `"event"` for a warning or blocked action's locals, which it never has: older samples say
+  their tier), or
   `{ "unsupported": "<type>" }` (the message was not a string or number).
 - A cut string: `{ "text": "...", "truncated": true, "originalLength": 9123 }` (cut on a UTF-8
   boundary). An uncut string is a plain string.
@@ -51,7 +53,8 @@ capture           { mode ("native" | "collector" | "displaced" | "chained" | "fr
                                 elapsedMs, windowMs, thresholdMs,
                                 skipped,             -- errors not passed on (not a capture loss)
                                 timingUnavailable } | absent }
-                  -- the minimal report keeps capture = { mode, health, forward } as bounded scalars
+                  -- the minimal report keeps capture = { mode, localsEnabled, health, forward }
+                  -- as bounded scalars
 
 problem           { id, kind ("error" | "warning" | "blocked" | "forbidden" | "handled" | "manual"),
                     title, count, countIncomplete (bool: count is a lower bound),

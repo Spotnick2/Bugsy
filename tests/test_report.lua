@@ -278,6 +278,37 @@ Report.MAX_BYTES = realMax
 eq(pj.privacy.trimmed[1], "all evidence: report too large", "the minimal report")
 eq(pj.privacy.localsIncluded, false, "minimal: no locals included")
 eq(out.localsIncluded, false, "minimal: the review agrees")
+check(out.markdown:find("· locals setting off now\n", 1, true), "minimal: the header keeps the setting (off)")
+-- ...with the setting on: the minimal report keeps it, never reads its absence as off (Codex, #63).
+check(ns.Bugsy.SetSetting("locals", true), "locals turned on")
+Report.MAX_BYTES = 100
+out, pj = rendered(onP)
+Report.MAX_BYTES = realMax
+eq(pj.privacy.trimmed[1], "all evidence: report too large", "minimal, setting on")
+eq(pj.capture.localsEnabled, true, "minimal: the setting is kept")
+eq(pj.privacy.localsIncluded, false, "minimal, setting on: still no locals included")
+check(out.markdown:find("· locals setting on now\n", 1, true), "minimal: the header says on")
+check(not Report.Markdown({ capture = { mode = "native" } }):find("locals setting", 1, true),
+    "a report without the setting doesn't name one")
+
+-- A warning with the setting on: an event has no locals of its own, and the report says so
+-- in words, not with the capture tier (Codex, #63).
+WoW.fire("LUA_WARNING", "a warning while locals are on")
+WoW.advance(0)
+local warnP = problemTitled("a warning while locals are on")
+eq(warnP and warnP.first[1].locals.reason, "event", "capture: an event's reason is 'event', not the tier")
+out, pj, nots = rendered(warnP)
+eq(pj.privacy.localsIncluded, false, "warning: no locals")
+eq(nots, "locals (not captured: warnings and blocked actions have none)", "warning: Not included says why")
+check(not out.markdown:find("not captured: full", 1, true), "never the tier")
+-- A sample saved before #63 says "full"; its event metadata gives the same words.
+eq(Report.LocalsNotIncluded({ problem = { kind = "warning" }, occurrences = {
+    { entry = "event", stackOrigin = "event", locals = { unavailable = true, reason = "full" } } } }),
+    "locals (not captured: warnings and blocked actions have none)", "an older event sample: the same words")
+eq(Report.LocalsNotIncluded({ problem = { kind = "error" }, occurrences = {
+    { entry = "handler", locals = { unavailable = true, reason = "top" } } } }),
+    "locals (not captured: captured briefly under the rate limit)", "a brief capture: said in words")
+check(ns.Bugsy.SetSetting("locals", false), "locals off again")
 -- Nothing to trim: the step changes nothing and isn't listed.
 local noLocals = Report.ForProblem(offP)
 noLocals.attribution.pad = string.rep("p", Report.MAX_BYTES)
