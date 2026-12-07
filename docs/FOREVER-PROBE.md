@@ -177,7 +177,7 @@ Added after the Fable review (2026-11-17):
   - The longest frame was **19.6 ms** over 603 frames; at most 80 records waited, and none after
     135 frames (about a second). The owner saw no stutter or freeze.
   - A run with `absorbed` false, or `viaCountMap` 0, isn't an acceptance result.
-- **To measure: `copyhold`** (#52). Rev 3 of `drainload` also asked about a report's copy while
+- **`copyhold`** (#52). Rev 3 of `drainload` also asked about a report's copy while
   10 unrelated errors arrive, and was **inconclusive**: at 14 s the screenshot showed the Copy
   step's hint unselected, and Ctrl+C reached no text box, but the owner's last click was on the
   probe's panel, which had the keyboard. `copyhold` (its own procedure now) asks for Run first,
@@ -195,8 +195,14 @@ Added after the Fable review (2026-11-17):
     moves on (which takes the keyboard, P12), with a screenshot. Besides focus, rewrites and the
     hint, it logs every `SetCursorPosition`, `HighlightText`, `SetText` and `ClearFocus` on the
     copy, so anything that ends the selection shows. Checked against Bugsy's window in the test
-    harness. Ctrl+C itself isn't asked again: a focused, highlighted box copies (P12). Until it
-    runs, the kept selection is covered by `test_ui` only.
+    harness. Ctrl+C itself isn't asked again: a focused, highlighted box copies (P12).
+- **Measured: `copyhold` rev 3** (#52; run #957, 1.60.1.71309, 2026-12-07). **Passes.** The
+  probe's click on Select all at 2 s gave the copy the keyboard, highlighted it and set the hint
+  to "Selected". The 10 errors from 4.5 s to 9 s were all stored (10 new problems), and none of
+  them caused a rewrite, a `SetCursorPosition`, a `HighlightText`, a `ClearFocus` or a hint
+  change. At 10 s the copy still had the keyboard and the "Selected" hint, and the screenshot
+  shows it highlighted (the owner saw it too). The keyboard left at 15.2 s, after the
+  measurement, when the procedure moved on.
 
 Limits of what can be measured:
 - A native handler cannot capture an error raised **before it was installed**. P5's
