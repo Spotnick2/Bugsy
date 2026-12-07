@@ -176,27 +176,33 @@ function Capture.drain()
     pcall(Capture.check, "drain")
     local sink = Capture.sink
     if not sink then return end
+    -- One budget a pass for records and count entries together (#46): DRAIN_RECORDS
+    -- operations or DRAIN_MS, whichever comes first; at least one operation a pass.
     local start, n = API.ProfileMs(), 0
-    while S.head <= S.tail do
+    local function spent()
+        return n >= Capture.DRAIN_RECORDS or (n > 0 and API.ProfileMs() - start >= Capture.DRAIN_MS)
+    end
+    while S.head <= S.tail and not spent() do
         local rec = S.queue[S.head]
         S.queue[S.head] = nil
         S.head = S.head + 1
         local ok, err = pcall(sink.record, rec)
         if not ok then S.stats.drainFailed = S.stats.drainFailed + 1; fail(err) end
         n = n + 1
-        if n >= Capture.DRAIN_RECORDS or API.ProfileMs() - start >= Capture.DRAIN_MS then break end
     end
-    if S.head > S.tail then
-        S.head, S.tail = 1, 0
-        if S.countKeys > 0 then
-            -- swap first: each entry is transferred once, a failure drops it, never replays it
-            local map = S.counts
-            S.counts, S.countKeys = {}, 0
-            for key, e in next, map do
-                local ok, err = pcall(sink.count, e.kind, key, e.n, e.head)
-                if not ok then S.stats.drainFailed = S.stats.drainFailed + 1; fail(err) end
-            end
-        end
+    if S.head > S.tail then S.head, S.tail = 1, 0 end
+    -- Count entries once the queue is empty (a record may make the problem a count adds to).
+    -- Each is taken out of the map before its transfer: transferred once, a failure drops
+    -- it and never replays it, and a repeat arriving later starts a new entry. next() is
+    -- asked afresh each time, so an entry added meanwhile can't break the traversal.
+    while S.head > S.tail and S.countKeys > 0 and not spent() do
+        local key, e = next(S.counts)
+        if key == nil then S.countKeys = 0; break end
+        S.counts[key] = nil
+        S.countKeys = S.countKeys - 1
+        local ok, err = pcall(sink.count, e.kind, key, e.n, e.head)
+        if not ok then S.stats.drainFailed = S.stats.drainFailed + 1; fail(err) end
+        n = n + 1
     end
     if S.head <= S.tail or S.countKeys > 0 then Capture.schedule() end
 end

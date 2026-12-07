@@ -677,6 +677,281 @@ Probe:Steps("floods", {
     { text = "Reload to end the procedure with error reporting on.", reload = true },
 })
 
+-- Drain load with the window open (#46, #52), rev 1. A populated store, then repeats of
+-- stored problems in bursts of 80 (under the client's pause at 100): past the capture
+-- budget they go to the count map, whose entries the drain now takes under the same
+-- budget as records, and the window redraws once a frame. Measured: the longest frame,
+-- and how many frames until nothing waits. Then a report's copy while errors arrive.
+local DL = { burst = 80, bursts = 5, seed = 120 }
+local function dlWord(i)               -- letters: numbers are normalised in Bugsy's signatures
+    local s = ""
+    repeat s = string.char(97 + (i - 1) % 26) .. s; i = math.floor((i - 1) / 26) until i == 0
+    return s
+end
+-- The seed and the flood raise from this one line (Codex, #67): the grouping signature reads
+-- the stack's first location, so a flood raised elsewhere would make a second problem per
+-- message instead of counting repeats of the seeded ones.
+local function dlRaise(text) error(text, 0) end
+-- This run's seeded problems in Bugsy's store: how many, their occurrences in all, and how
+-- many of those came through the count map. A repeat counted there is credited to
+-- `unconfirmedRepeats`, not `count` (Store.count), so the total holds both, as `received()`
+-- does (Codex, #67).
+local function dlTally(run)
+    local db = G("BugsyDB")
+    local problems = type(db) == "table" and type(db.problems) == "table" and db.problems or {}
+    local prefix, n, total, unconfirmed = "BugsyProbe drainload r" .. run .. " ", 0, 0, 0
+    for _, p in pairs(problems) do
+        if type(p) == "table" and type(p.title) == "string" and p.title:find(prefix, 1, true)
+            and type(p.count) == "number" then
+            local u = type(p.unconfirmedRepeats) == "number" and p.unconfirmedRepeats or 0
+            n, total, unconfirmed = n + 1, total + p.count + u, unconfirmed + u
+        end
+    end
+    return n, total, unconfirmed
+end
+local function dlPending()
+    local B = G("Bugsy")
+    if not (B and B.Status) then return -1 end
+    local ok, _, _, _, pending = pcall(B.Status)
+    return ok and pending or -1
+end
+local function dlSeed()
+    BugsyProbeDB.drainload = { run = ("%.0f"):format(GetTime() * 1000) }
+    local run = BugsyProbeDB.drainload.run
+    for i = 1, DL.seed do
+        C_Timer.After(i * 0.1, function() dlRaise("BugsyProbe drainload r" .. run .. " " .. dlWord(i)) end)
+    end
+    C_Timer.After(DL.seed * 0.1 + 2, function()
+        local t = BugsyProbeDB.drainload
+        t.seedProblems, t.seedCount, t.seedUnconfirmed = dlTally(run)
+        t.seeded = true
+    end)
+    return true, ("%d different errors over %d s"):format(DL.seed, DL.seed * 0.1)
+end
+local function dlFlood()
+    local t = BugsyProbeDB.drainload
+    if not (t and t.seeded) then return false, "seed first" end
+    t.flood = nil
+    local maxMs, frames, last, settledAt = 0, 0, debugprofilestop(), nil
+    local maxPending, n = 0, 0
+    local tracker = CreateFrame("Frame")
+    tracker:SetScript("OnUpdate", function()
+        local now = debugprofilestop()
+        local dt = now - last
+        last = now
+        frames = frames + 1
+        if dt > maxMs then maxMs = dt end
+        local p = dlPending()
+        if p > maxPending then maxPending = p end
+        if n >= DL.burst * DL.bursts and p == 0 and not settledAt then settledAt = frames end
+    end)
+    for b = 0, DL.bursts - 1 do
+        for i = 1, DL.burst do
+            local k = (b * DL.burst + i - 1) % DL.seed + 1
+            C_Timer.After(0.25 * b, function()
+                n = n + 1
+                dlRaise("BugsyProbe drainload r" .. t.run .. " " .. dlWord(k))
+            end)
+        end
+    end
+    C_Timer.After(0.25 * DL.bursts + 3, function()
+        tracker:SetScript("OnUpdate", nil)
+        local B = G("Bugsy")
+        local okS, mode, lost, failures = pcall(B and B.Status or error)
+        -- The flood counts only if its repeats landed on the seeded problems: no new
+        -- problem, and their occurrences grew by what was raised (less what was lost).
+        local problems, count, unconfirmed = dlTally(t.run)
+        local grew = count - (t.seedCount or 0)
+        local viaCounts = unconfirmed - (t.seedUnconfirmed or 0)
+        t.flood = { raised = n, maxFrameMs = maxMs, frames = frames, framesToEmpty = settledAt,
+            maxPending = maxPending, lost = okS and lost or nil, failures = okS and failures or nil,
+            mode = okS and mode or nil, window = G("BugsyFrame") and G("BugsyFrame"):IsShown() or false,
+            seedProblems = t.seedProblems, problemsAfter = problems, countGrew = grew,
+            viaCountMap = viaCounts, absorbed = problems == t.seedProblems and grew == n }
+        say(("drainload: %d raised; longest frame %.1f ms over %d frames; most waiting %d; empty after %s frames; window open %s")
+            :format(n, maxMs, frames, maxPending, tostring(settledAt), tostring(t.flood.window)))
+        say(("drainload: seeded problems %s -> %d; their occurrences grew by %d of %d raised (%d through the count map); absorbed %s")
+            :format(tostring(t.seedProblems), problems, grew, n, viaCounts, tostring(t.flood.absorbed)))
+    end)
+    return true, "scheduled"
+end
+-- The copy while errors arrive (#52), measured rather than only asked. drainload rev 3 saw
+-- the hint unselected at 14 s and Ctrl+C reach no text box, with the probe's panel clicked
+-- last; copyhold rev 1 logged no keyboard focus on the copy at all, which can't tell
+-- "Select all wasn't clicked after Run" from "the probe didn't recognise the box". So rev 2
+-- finds Bugsy's copy and its hint itself when Run is pressed (and refuses to start without
+-- them), then logs each frame: the keyboard on the copy or not, every rewrite of the copy
+-- (OnTextChanged; `user` false = Bugsy's SetText), every change of the hint, each error.
+local CH = { log = nil, start = 0, hooked = setmetatable({}, { __mode = "k" }) }
+local function chNote(what, extra)
+    local log = CH.log
+    if not log or #log >= 80 then return end
+    log[#log + 1] = { at = ("%.2f"):format(GetTime() - CH.start), what = what, extra = extra }
+end
+local function chText(r)
+    local ok, text = pcall(r.GetText, r)
+    return ok and type(text) == "string" and text or nil
+end
+local function chIsReport(text)
+    return text ~= nil and (text:find("## Bugsy report", 1, true) == 1
+        or text:find("Bug report from Bugsy", 1, true) == 1 or text:sub(1, 1) == "{")
+end
+-- Bugsy's shown copy: a visible edit box under BugsyFrame holding a report.
+local function chFindCopy()
+    local root = G("BugsyFrame")
+    if not (root and root.IsShown and root:IsShown()) then return nil end
+    local seen, stack = 0, { { root, 0 } }
+    while #stack > 0 and seen < 3000 do
+        local top = table.remove(stack)
+        local f, depth = top[1], top[2]
+        seen = seen + 1
+        if f.GetObjectType and f:GetObjectType() == "EditBox" and f:IsVisible() and chIsReport(chText(f)) then
+            return f
+        end
+        if depth < 12 and f.GetChildren then
+            for _, c in ipairs({ f:GetChildren() }) do stack[#stack + 1] = { c, depth + 1 } end
+        end
+    end
+    return nil
+end
+-- The Copy step's hint: a font string of the box's page (edit, scroll, holder, page).
+local function chFindHint(box)
+    local page = box:GetParent()
+    page = page and page:GetParent()
+    page = page and page:GetParent()
+    if not (page and page.GetRegions) then return nil end
+    for _, r in ipairs({ page:GetRegions() }) do
+        local text = r.GetObjectType and r:GetObjectType() == "FontString" and chText(r)
+        if text and (text:find("Select all, then", 1, true) == 1 or text:find("Selected:", 1, true) == 1) then
+            return r
+        end
+    end
+    return nil
+end
+-- Bugsy's own "Select all" button on the Copy step (a W.Button: its text is b.label).
+local function chFindSelectAll()
+    local root = G("BugsyFrame")
+    local seen, stack = 0, { { root, 0 } }
+    while root and #stack > 0 and seen < 3000 do
+        local top = table.remove(stack)
+        local f, depth = top[1], top[2]
+        seen = seen + 1
+        if f.GetObjectType and f:GetObjectType() == "Button" and f:IsVisible() and f.Click
+            and type(f.label) == "table" and f.label.GetText and f.label:GetText() == "Select all" then
+            return f
+        end
+        if depth < 12 and f.GetChildren then
+            for _, c in ipairs({ f:GetChildren() }) do stack[#stack + 1] = { c, depth + 1 } end
+        end
+    end
+    return nil
+end
+local function chStart()
+    local box = chFindCopy()
+    if not box then return false, "open Bugsy's Copy step first (Copy for a bug report), then Run" end
+    local hint = chFindHint(box)
+    local selectAll = chFindSelectAll()
+    if not selectAll then return false, "Bugsy's Select all button wasn't found: is the Copy step showing?" end
+    local t = BugsyProbeDB.drainload or {}
+    BugsyProbeDB.drainload = t
+    local run = ("%.0f"):format(GetTime() * 1000)          -- new messages: nothing on screen repeats
+    t.copyDone, t.copy = nil, { log = {}, run = run, hintFound = hint ~= nil }
+    CH.log, CH.start = t.copy.log, GetTime()
+    local focus = G("GetCurrentKeyBoardFocus")
+    local function focused() return focus ~= nil and focus() == box end
+    local function hintText() return hint and chText(hint) or nil end
+    CH.focus, CH.hint = focused(), hintText()
+    chNote("start", ("focus=%s hint=%s copy=%s"):format(tostring(CH.focus), tostring(CH.hint), (chText(box) or "?"):sub(1, 24)))
+    if not CH.hooked[box] then
+        CH.hooked[box] = true
+        box:HookScript("OnTextChanged", function(self, user)
+            if CH.log then chNote(user and "typed" or "rewrite", (chText(self) or "?"):sub(1, 24)) end
+        end)
+        -- What ends or makes a selection, called by anyone (rev 3).
+        for _, m in ipairs({ "SetCursorPosition", "HighlightText", "SetText", "ClearFocus" }) do
+            hooksecurefunc(box, m, function() if CH.log then chNote(m) end end)
+        end
+        -- Rev 4: the player's Ctrl+C reaches the box only while it has the keyboard.
+        box:HookScript("OnKeyDown", function(self, key) if CH.onKey then CH.onKey(self, key) end end)
+    end
+    -- Ctrl+C in the copy (Codex, #67): when, whether the copy had the keyboard and the hint
+    -- said Selected, and the line a paste should start with.
+    CH.onKey = function(self, key)
+        local ctrl = G("IsControlKeyDown")
+        if key ~= "C" or not (ctrl and ctrl()) or t.copy.ctrlC then return end
+        local text = chText(self) or ""
+        t.copy.ctrlC = { at = ("%.2f"):format(GetTime() - CH.start), focused = focused(), hint = CH.hint,
+            firstLine = text:match("^[^\n]*") }
+        chNote("ctrl+c", ("focus=%s"):format(tostring(t.copy.ctrlC.focused)))
+    end
+    CH.tracker = CH.tracker or CreateFrame("Frame")
+    CH.tracker:SetScript("OnUpdate", function()
+        local now, h = focused(), hintText()
+        if now ~= CH.focus then
+            CH.focus = now
+            local other = not now and focus and focus()
+            chNote(now and "focus" or "blur", other and (other.GetName and other:GetName() or other:GetObjectType()) or nil)
+        end
+        if h ~= CH.hint then CH.hint = h; chNote("hint", h) end
+    end)
+    -- Rev 3: the probe clicks Bugsy's own Select all (its OnClick, as a player's click),
+    -- so nobody has to time a click; then the errors; then the state, before the
+    -- procedure's panel moves on (which takes the keyboard, P12).
+    C_Timer.After(2, function()
+        chNote("click Select all")
+        local ok, err = pcall(selectAll.Click, selectAll)
+        if not ok then chNote("click failed", tostring(err)) end
+    end)
+    for i = 1, 10 do
+        C_Timer.After(4 + i * 0.5, function()
+            chNote("error", i)
+            dlRaise("BugsyProbe copyhold unrelated r" .. run .. " " .. dlWord(i))
+        end)
+    end
+    C_Timer.After(10, function()
+        t.copy.focusAt10, t.copy.hintAt10 = CH.focus, CH.hint
+        chNote("end", ("focus=%s hint=%s"):format(tostring(CH.focus), tostring(CH.hint)))
+        Probe:Screenshot("copyhold-10s", function() t.copyDone = true end)
+    end)
+    return true, "found the copy, its hint and Select all; the probe clicks it at 2 s, errors from 4 s to 9 s"
+end
+
+Probe:Steps("drainload", {
+    title = "Drain load with the window open (#46)", rev = 4,
+    { text = "Start from a fresh /reload. Press Run: 120 different errors over 12 s fill Bugsy's history.",
+      run = dlSeed },
+    { text = "Waiting for them (about 14 s).", wait = function()
+        local t = BugsyProbeDB.drainload
+        return t and t.seeded, "seeding"
+    end, timeout = 40 },
+    { text = "Open Bugsy (/bugsy) and click History, so the populated list is on screen. Then press Run here: 400 repeats of those errors in 5 bursts.",
+      run = dlFlood },
+    { text = "Waiting (about 5 s). Keep Bugsy's window open.", wait = function()
+        local t = BugsyProbeDB.drainload
+        return t and t.flood ~= nil, "running"
+    end, timeout = 40, screenshot = "drainload-window" },
+    { text = "Did the game stutter or freeze while Bugsy's list updated?", ask = true },
+    { text = "Reload to end the procedure.", reload = true },
+})
+
+-- The copy's selection while errors arrive (#52), on its own so it can run again without
+-- the flood. The Ctrl+C test comes before any click: a click elsewhere can take the
+-- keyboard from the copy, which drainload rev 3 couldn't tell apart (owner, #67).
+Probe:Steps("copyhold", {
+    title = "The copy stays selected while errors arrive (#52)", rev = 4,
+    { text = "Open Bugsy (/bugsy), select any problem and click Copy for a bug report, so its Copy step shows. Then press Run here and don't touch anything for about 12 s: the probe clicks Bugsy's Select all itself at 2 s, then raises 10 test errors from 4 s to 9 s (Bugsy's chat line about them is expected).",
+      run = chStart },
+    { text = "Don't click anything. When the status below says NOW, press Ctrl+C (only Ctrl+C, no click first).", wait = function()
+        local t = BugsyProbeDB.drainload
+        local c = t and t.copy
+        if c and c.ctrlC then return true, "Ctrl+C seen" end
+        if not (t and t.copyDone) then return false, "errors arriving: don't touch anything" end
+        return false, "NOW: press Ctrl+C"
+    end, timeout = 60 },
+    { text = "Now click into the Note box below and press Ctrl+V. Did it paste the report's first line (## Bugsy report ...)? Answer with the pasted text left in the note.", ask = true },
+    { text = "Reload to end the procedure.", reload = true },
+})
+
 Probe:Steps("throw", {
     title = "A handler that throws (P9)", rev = 1,
     { text = "Press Run: the measuring handler will throw on one error.", run = throwingHandler },

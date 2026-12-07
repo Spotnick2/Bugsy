@@ -173,6 +173,73 @@ _, keys = C.pending()
 eq(keys, 0, "the map is empty")
 C.sink = sink
 
+-- #46: count entries share the drain's budget (operations and time), carried over across
+-- passes, exactly once. A full count map (100 keys) with a nearly full store (299).
+reset()
+local function word(i)                      -- letters only: numbers are normalised in signatures
+    local s = ""
+    repeat s = string.char(97 + (i - 1) % 26) .. s; i = math.floor((i - 1) / 26) until i == 0
+    return "stored " .. s
+end
+for i = 1, 299 do
+    for _, b in pairs(C.buckets) do b.tokens = b.rate end
+    WoW.raise(word(i))
+    if i % 40 == 0 then drain() end
+end
+drain()
+eq(#ns.Store.List("all", true), 299, "a nearly full store")
+for _, b in pairs(C.buckets) do b.tokens = 0; b.at = WoW.now end
+S.seen, S.seenN = {}, 0
+for i = 1, 100 do WoW.raise(word(i)); WoW.raise(word(i)) end
+local queued, keys = C.pending()
+eq(queued, 0, "every repeat went to the count map")
+eq(keys, 100, "a full count map: 100 keys")
+local calls = 0
+C.sink = { record = sink.record, count = function(...) calls = calls + 1; return sink.count(...) end }
+local function repeats(i)
+    for _, q in ipairs(ns.Store.List("all", true)) do if q.title == word(i) then return q.unconfirmedRepeats or 0 end end
+end
+C.state.scheduled = false
+C.drain()                                    -- one pass, called directly
+eq(calls, 50, "one pass transfers at most 50 count entries")
+_, keys = C.pending()
+eq(keys, 50, "the other 50 wait for the next pass")
+check(C.state.scheduled, "and the next pass is scheduled")
+-- a repeat of a transferred key starts a new entry; one of a waiting key adds to it
+local done_, waiting
+for i = 1, 100 do
+    if repeats(i) == 2 and not done_ then done_ = i elseif repeats(i) == 0 and not waiting then waiting = i end
+end
+check(done_ and waiting, "some keys transferred, some waiting")
+WoW.raise(word(done_)); WoW.raise(word(waiting))
+_, keys = C.pending()
+eq(keys, 51, "the transferred key's repeat is a new entry")
+-- the time budget: each transfer costs 1.5 ms, so a pass stops once 4 ms are spent
+calls = 0
+C.sink.count = function(...) calls = calls + 1; WoW.ms = WoW.ms + 1.5; return sink.count(...) end
+C.state.scheduled = false
+C.drain()
+eq(calls, 3, "the 4 ms budget stops a pass after three 1.5 ms transfers")
+-- the last record of a pass spends the budget: the counts wait (Codex: this path used to run anyway)
+calls = 0
+C.sink = { record = function(r) WoW.ms = WoW.ms + 5; return sink.record(r) end,
+    count = function(...) calls = calls + 1; return sink.count(...) end }
+for _, b in pairs(C.buckets) do b.tokens = 1 end
+WoW.raise("a record that spends the budget")
+C.state.scheduled = false
+C.drain()
+eq(calls, 0, "a record that spent the budget leaves the count entries for the next pass")
+C.sink = sink
+drain()
+eq((C.pending()), 0, "the rest drained over the next passes")
+local _, left = C.pending()
+eq(left, 0, "no count entry left")
+local total = 0
+for i = 1, 100 do total = total + repeats(i) end
+eq(total, 202, "every repeat transferred exactly once: 2 x 100, plus the two later ones")
+eq(repeats(done_), 3, "the transferred key got its later repeat")
+eq(repeats(waiting), 3, "the waiting key's later repeat was added to its entry")
+
 -- Events: blocked/forbidden keep their fields apart; every occurrence counts.
 reset()
 WoW.fire("ADDON_ACTION_FORBIDDEN", "OtherAddon", "UNKNOWN()")

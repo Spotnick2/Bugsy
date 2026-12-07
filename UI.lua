@@ -470,6 +470,8 @@ local function buildProblems(f, body)
         state.open.tech = open
         -- closing it leaves the copy: opened again, it shows the evidence as stored (#49)
         if not open and state.copyHintFor then state.copyHintFor = nil; UI.Refresh() return end
+        -- its text is built only while it's open (#52): opened, it's built now
+        if open then UI.Refresh() return end
         layoutDetail()
     end)
     d.tech = W.ReadOnly(d.sections.tech.body)
@@ -546,13 +548,18 @@ local function buildWindow()
     -- bounded drain, whose store change refreshes the window), and the footer is redrawn when
     -- the health it shows has changed. No timer involved, so it works with the timer down.
     local polled = 0
+    -- #52: the captures since the last frame are drawn once, here, the poll's included.
     f:SetScript("OnUpdate", function(_, elapsed)
         polled = polled + (type(elapsed) == "number" and elapsed or 0)
-        if polled < UI.HEALTH_POLL then return end
-        polled = 0
-        pcall(Capture.recover)
-        local ok, h = pcall(M.Health)
-        if ok and h and (h.level .. "|" .. h.text) ~= state.shownHealth then refreshFooter() end
+        if polled >= UI.HEALTH_POLL then
+            polled = 0
+            pcall(Capture.recover)
+            if not state.dirty then
+                local ok, h = pcall(M.Health)
+                if ok and h and (h.level .. "|" .. h.text) ~= state.shownHealth then refreshFooter() end
+            end
+        end
+        if state.dirty then UI.Refresh() end
     end)
     f:SetScript("OnHide", function() W.CloseMenu(); state.statusOpen = false; state.confirmClear = false end)
     f.look = Theme.Effective()
@@ -769,12 +776,17 @@ local function refreshDetail(f, p)
     end
     -- #49: the box shows the evidence as stored, for looking at here; Copy details puts the
     -- copy in it instead, with the account's own names replaced, and the hint says which
+    -- The text is built only while the section is open (#52); unchanged, it isn't rewritten,
+    -- so the selection stays. A copy whose text changed (the problem repeated) is selected
+    -- again, since the hint says to press Ctrl+C, but only while the box still has the
+    -- keyboard: after Escape or a click elsewhere, a redraw doesn't take it back (Codex, #67).
     local copying = state.copyHintFor == p.id
     if copying then
         local text, hint = UI.DetailsToCopy(p)
-        d.tech:setFixed(UI.escape(text))
+        local focused = d.tech:focused()
+        if d.tech:setFixed(UI.escape(text)) and focused then d.tech:selectAll() end
         d.copyHint:SetText(hint)
-    else
+    elseif state.open.tech then
         d.tech:setFixed(UI.escape(UI.Details(p)))
         d.copyHint:SetText(UI.TEXT.asStored)
     end
@@ -874,8 +886,16 @@ function refreshFooter()
     f.lookBtn:setLabel(look)
 end
 
+-- A capture's change (the store's listener) asks for a redraw; the open window draws the
+-- latest state once, at its next frame (#52). Navigation and settings call UI.Refresh.
+function UI.RequestRefresh()
+    if frame and frame:IsShown() then state.dirty = true end
+end
+
 function UI.Refresh()
     if not (frame and frame:IsShown()) then return end
+    state.dirty = false
+    UI.renders = (UI.renders or 0) + 1      -- a test reads it
     for name, v in pairs(frame.views) do v:SetShown(name == state.view) end
     if state.view == "problems" then
         refreshProblems()

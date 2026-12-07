@@ -167,6 +167,50 @@ Added after the Fable review (2026-11-17):
   window opens) is covered by `test_health` only.
 - **Not measured**: the collector's `EventRegistry` registration failing (#61). The retry and its
   status are covered by `test_collector` only.
+- **Measured: `drainload`** (#46; rev 3, run #950, 1.60.1.71309, 2026-12-07, front mode, ~145 fps).
+  With 120 problems stored and the History window open, 400 repeats in 5 bursts of 80 (under the
+  client's pause at 100) fill the count map. The seed and the flood raise from one line, so the
+  flood repeats the seeded problems (Codex, #67). Result:
+  - `absorbed` true: still 120 problems, their occurrences grew by exactly 400, 292 of them
+    through the count map (`viaCountMap`, credited to `unconfirmedRepeats`); none lost, no
+    internal failure.
+  - The longest frame was **19.6 ms** over 603 frames; at most 80 records waited, and none after
+    135 frames (about a second). The owner saw no stutter or freeze.
+  - A run with `absorbed` false, or `viaCountMap` 0, isn't an acceptance result.
+- **`copyhold`** (#52). Rev 3 of `drainload` also asked about a report's copy while
+  10 unrelated errors arrive, and was **inconclusive**: at 14 s the screenshot showed the Copy
+  step's hint unselected, and Ctrl+C reached no text box, but the owner's last click was on the
+  probe's panel, which had the keyboard. `copyhold` (its own procedure now) asks for Run first,
+  then Select all in Bugsy as the last click, and the Ctrl+C test before any other click.
+  - **`copyhold` rev 1 (run #952): inconclusive too.** No keyboard focus on a Bugsy box was
+    logged at all from Run to 14 s, the hint was unselected at 14 s and Ctrl+C copied nothing.
+    That can't tell "Select all wasn't clicked after Run" from "the probe didn't recognise the
+    box". Bugsy itself logged nothing wrong, and no probe error.
+  - **Rev 2 (run #955):** it found the copy and its hint, and its log settles rev 1: from Run to
+    14 s there was no keyboard focus on the copy, no hint change and no rewrite. Select all
+    wasn't clicked in that window, so nothing was selected to keep. A procedure that needs the
+    owner to time a click there doesn't work.
+  - **Rev 3** clicks Bugsy's own Select all itself (its `OnClick`, as a player's click) at 2 s,
+    then raises the 10 errors from 4 s to 9 s, and records the state at 10 s, before its panel
+    moves on (which takes the keyboard, P12), with a screenshot. Besides focus, rewrites and the
+    hint, it logs every `SetCursorPosition`, `HighlightText`, `SetText` and `ClearFocus` on the
+    copy, so anything that ends the selection shows. Checked against Bugsy's window in the test
+    harness. Ctrl+C itself isn't asked again: a focused, highlighted box copies (P12).
+- **Measured: `copyhold` rev 3** (#52; run #957, 1.60.1.71309, 2026-12-07). **Passes.** The
+  probe's click on Select all at 2 s gave the copy the keyboard, highlighted it and set the hint
+  to "Selected". The 10 errors from 4.5 s to 9 s were all stored (10 new problems), and none of
+  them caused a rewrite, a `SetCursorPosition`, a `HighlightText`, a `ClearFocus` or a hint
+  change. At 10 s the copy still had the keyboard and the "Selected" hint, and the screenshot
+  shows it highlighted (the owner saw it too). The keyboard left at 15.2 s, after the
+  measurement, when the procedure moved on.
+- **Measured: `copyhold` rev 4** (#52, Codex on #67; run #959, 1.60.1.71309, 2026-12-07).
+  **Passes.** The same run as rev 3, then the player's own Ctrl+C from the Copy step and a
+  paste. After the probe's Select all at 2 s and the 10 errors (4.5 s to 9 s), the copy kept the
+  keyboard and the "Selected" hint, with no rewrite or selection call. The owner's Ctrl+C at
+  14.9 s reached the copy's `OnKeyDown` with the copy focused and the hint "Selected". Pasted
+  into the probe's note, it gave `## Bugsy report BGY-8ef9e55d-a8f5`, the report's first line
+  as recorded at the Ctrl+C, followed by the whole report (its line breaks lost only because the
+  note box is single-line). The screenshot at 10 s shows the report highlighted.
 
 Limits of what can be measured:
 - A native handler cannot capture an error raised **before it was installed**. P5's

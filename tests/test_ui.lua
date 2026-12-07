@@ -135,7 +135,10 @@ eq(d.involvedLabel:GetText(), "APPEARS INVOLVED", "the attribution's heading kee
 eq(d.addon:GetText(), "Test Addon", "the addon involved")
 eq(d.confidence.text:GetText(), "Cause unconfirmed", "never more certain than the evidence")
 check(d.title:GetText():find("||cffff0000", 1, true), "the title escaped")
+eq(d.tech.edit._text, nil, "collapsed: the technical text isn't built (#52)")
+fire(d.sections.tech.header)                       -- opened: built now
 check(d.tech.edit._text:find("||cffff0000", 1, true), "and the technical details")
+fire(d.sections.tech.header)                       -- closed again, as the rest expects
 check(not d.sections.activity:IsShown(), "no breadcrumbs: no Recent activity (nothing invented)")
 check(d.sections.tech:IsShown() and d.sections.occurrences:IsShown(), "Technical details and Occurrences sections")
 check(not d.note:IsShown(), "an up-to-date addon: no out-of-date note")
@@ -279,8 +282,48 @@ check(not ReportUI.TEXT.copyHint:find("Nothing is sent", 1, true), "the hint doe
 for _, s in ipairs({ v.copyHint:GetText(), ReportUI.TEXT.copyHint, ReportUI.TEXT.selected }) do
     check(not s:lower():find("copied", 1, true) and not s:lower():find("submitted", 1, true), "never claims it was copied or sent: " .. s)
 end
+-- #52: an unrelated error arrives while the copy is selected: the window draws it at its next
+-- frame, without rewriting the unchanged copy, so the selection and its hint stay.
+local copyWrites = v.copyText.edit._writes
+local beforeUnrelated = #Store.List("all", true)
+for _, b in pairs(ns.Capture.buckets) do b.tokens = b.rate end
+WoW.raise("an unrelated error while copying")
+drain(); WoW.tick(0)
+eq(#Store.List("all", true), beforeUnrelated + 1, "the unrelated error is recorded")
+eq(v.copyText.edit._writes, copyWrites, "the unchanged copy isn't written again")
+check(v.copyText.edit._highlighted, "the selection is kept")
+eq(v.copyHint:GetText(), ReportUI.TEXT.selected, "and the hint still says it's selected")
+-- another format: a new text, unselected, and the hint says to select it
+fire(v.formats.buttons[1])
+check(not v.copyText.edit._highlighted, "a new format: the new text isn't selected")
+eq(v.copyHint:GetText(), ReportUI.TEXT.copyHint, "and the hint says to select it, not that it's selected")
+fire(v.right)
+eq(v.copyHint:GetText(), ReportUI.TEXT.selected, "Select all again: selected")
 fire(v.left)
 eq(UI.state.view, "problems", "< Problems goes back")
+
+-- #52: a burst of captures is drawn once, at the window's next frame; navigation at once.
+local rendersBefore = UI.renders
+for i = 1, 30 do
+    for _, b in pairs(ns.Capture.buckets) do b.tokens = b.rate end
+    WoW.raise("a burst error " .. string.char(96 + (i - 1) % 26 + 1) .. string.char(96 + math.floor((i - 1) / 26) + 1))
+end
+drain()                                            -- the timer's drain: 30 records, one pass
+eq(UI.renders, rendersBefore, "no redraw while the records are stored")
+WoW.tick(0)
+eq(UI.renders, rendersBefore + 1, "one redraw at the next frame, for all 30")
+check(visibleRows(f)[1].summary:GetText():find("a burst error", 1, true), "showing the latest state")
+WoW.tick(0)
+eq(UI.renders, rendersBefore + 1, "nothing new: no more redraws")
+UI.ShowView("problems")
+eq(UI.renders, rendersBefore + 2, "navigation redraws at once")
+for _, b in pairs(ns.Capture.buckets) do b.tokens = b.rate end
+WoW.raise("one more")
+drain()
+UI.Toggle(); UI.Toggle()                           -- closed and opened: drawn by OnShow
+local afterReopen = UI.renders
+WoW.tick(0)
+eq(UI.renders, afterReopen, "a redraw on show absorbs the pending one")
 
 -- The guided flow from a captured problem: the suspect preselected, uncertainty kept.
 ReportUI.OpenFor(pid)
@@ -436,6 +479,34 @@ check(not rv.copyNote:IsShown(), "every character known: no warning on the Copy 
 RUI.Back()
 UI.Refresh()
 eq(d3.tech.edit._text, copied, "a refresh keeps the copy in the box while copying")
+-- #52: an unrelated capture keeps the selected copy as it is; a repeat of this problem
+-- changes the copy, which is selected again (the hint says to press Ctrl+C).
+UI.CopyDetails()
+local techWrites = d3.tech.edit._writes
+for _, b in pairs(ns3.Capture.buckets) do b.tokens = b.rate end
+WoW.stack = stackAt("OtherAddon", "Other.lua", 3)
+WoW.raise("unrelated while copying details")
+drain(); WoW.tick(0)
+eq(d3.tech.edit._writes, techWrites, "an unrelated capture: the copy isn't written again")
+check(d3.tech.edit._highlighted, "the selection is kept")
+WoW.stack = stackAt("TestAddon", "Core.lua", 12)
+for _, b in pairs(ns3.Capture.buckets) do b.tokens = b.rate end
+WoW.raise("Interface/AddOns/TestAddon/Core.lua:12: Vexa Thornby's bag on Realm Nine is nil")
+drain(); WoW.tick(0)
+check(d3.tech.edit._writes > techWrites, "a repeat of this problem: its copy is rewritten")
+check(d3.tech.edit._highlighted, "and selected again, as the hint says")
+-- ...but only while the box has the keyboard: after Escape, a repeat doesn't take it back (Codex, #67).
+d3.tech.edit:GetScript("OnEscapePressed")(d3.tech.edit)
+techWrites = d3.tech.edit._writes
+for _, b in pairs(ns3.Capture.buckets) do b.tokens = b.rate end
+WoW.raise("Interface/AddOns/TestAddon/Core.lua:12: Vexa Thornby's bag on Realm Nine is nil")
+drain(); WoW.tick(0)
+check(d3.tech.edit._writes > techWrites, "after Escape, a repeat still updates the copy")
+check(not d3.tech.edit._focus, "but doesn't take the keyboard back")
+check(not d3.tech.edit._highlighted, "nor select it")
+UI.CopyDetails()
+check(d3.tech.edit._focus and d3.tech.edit._highlighted, "Copy details still gives it the keyboard, selected")
+copied = d3.tech.edit._text
 fire(d3.sections.tech.header)                  -- closed: back to the evidence as stored
 fire(d3.sections.tech.header)
 check(d3.tech.edit._text:find("Vexa Thornby", 1, true), "closing and opening again shows it as stored")
@@ -454,7 +525,8 @@ end
 RUI.Back()
 UI.state.view = "problems"; UI.Refresh()
 -- Without locals, the hint doesn't claim any.
-Store.Get(vexaId).first[1].locals = { unavailable = true, reason = "off" }
+for _, s in ipairs(Store.Get(vexaId).first) do s.locals = { unavailable = true, reason = "off" } end
+for _, s in ipairs(Store.Get(vexaId).last) do s.locals = { unavailable = true, reason = "off" } end   -- the repeat above (#52)
 UI.CopyDetails()
 check(not d3.copyHint:GetText():find("local variables", 1, true), "no locals: not said")
 

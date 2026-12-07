@@ -478,11 +478,13 @@ local function refreshCopy(v, d)
     v.copyText:ClearAllPoints()
     v.copyText:SetPoint("TOPLEFT", unknown and v.copyNote or v.formats, "BOTTOMLEFT", 0, -8)
     v.copyText:SetPoint("BOTTOMRIGHT", v.pages[3], "BOTTOMRIGHT", 0, 24)
-    v.copyText:setFixed(text and ns.UI.escape(text) or (err or ""))
+    -- A new text (a format or an answer changed) loses the selection, and the hint says so;
+    -- the same text isn't rewritten, so a refresh from an unrelated capture keeps both (#52).
+    if v.copyText:setFixed(text and ns.UI.escape(text) or (err or "")) then v.hintSelected = false end
     v.copyText.version = d.version          -- what the box holds (a test reads it)
     v.copyHint:ClearAllPoints()
     v.copyHint:SetPoint("TOPLEFT", v.copyText, "BOTTOMLEFT", 2, -6)
-    if not v.hintSelected then v.copyHint:SetText(ReportUI.TEXT.copyHint) end
+    v.copyHint:SetText(v.hintSelected and ReportUI.TEXT.selected or ReportUI.TEXT.copyHint)
 end
 
 -- Selects the whole report for Ctrl+C, re-rendered first if anything changed.
