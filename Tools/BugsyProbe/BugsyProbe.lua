@@ -828,10 +828,30 @@ local function chFindHint(box)
     end
     return nil
 end
+-- Bugsy's own "Select all" button on the Copy step (a W.Button: its text is b.label).
+local function chFindSelectAll()
+    local root = G("BugsyFrame")
+    local seen, stack = 0, { { root, 0 } }
+    while root and #stack > 0 and seen < 3000 do
+        local top = table.remove(stack)
+        local f, depth = top[1], top[2]
+        seen = seen + 1
+        if f.GetObjectType and f:GetObjectType() == "Button" and f:IsVisible() and f.Click
+            and type(f.label) == "table" and f.label.GetText and f.label:GetText() == "Select all" then
+            return f
+        end
+        if depth < 12 and f.GetChildren then
+            for _, c in ipairs({ f:GetChildren() }) do stack[#stack + 1] = { c, depth + 1 } end
+        end
+    end
+    return nil
+end
 local function chStart()
     local box = chFindCopy()
     if not box then return false, "open Bugsy's Copy step first (Copy for a bug report), then Run" end
     local hint = chFindHint(box)
+    local selectAll = chFindSelectAll()
+    if not selectAll then return false, "Bugsy's Select all button wasn't found: is the Copy step showing?" end
     local t = BugsyProbeDB.drainload or {}
     BugsyProbeDB.drainload = t
     local run = ("%.0f"):format(GetTime() * 1000)          -- new messages: nothing on screen repeats
@@ -847,6 +867,10 @@ local function chStart()
         box:HookScript("OnTextChanged", function(self, user)
             if CH.log then chNote(user and "typed" or "rewrite", (chText(self) or "?"):sub(1, 24)) end
         end)
+        -- What ends or makes a selection, called by anyone (rev 3).
+        for _, m in ipairs({ "SetCursorPosition", "HighlightText", "SetText", "ClearFocus" }) do
+            hooksecurefunc(box, m, function() if CH.log then chNote(m) end end)
+        end
     end
     CH.tracker = CH.tracker or CreateFrame("Frame")
     CH.tracker:SetScript("OnUpdate", function()
@@ -858,17 +882,26 @@ local function chStart()
         end
         if h ~= CH.hint then CH.hint = h; chNote("hint", h) end
     end)
+    -- Rev 3: the probe clicks Bugsy's own Select all (its OnClick, as a player's click),
+    -- so nobody has to time a click; then the errors; then the state, before the
+    -- procedure's panel moves on (which takes the keyboard, P12).
+    C_Timer.After(2, function()
+        chNote("click Select all")
+        local ok, err = pcall(selectAll.Click, selectAll)
+        if not ok then chNote("click failed", tostring(err)) end
+    end)
     for i = 1, 10 do
-        C_Timer.After(8 + i * 0.5, function()
+        C_Timer.After(4 + i * 0.5, function()
             chNote("error", i)
             dlRaise("BugsyProbe copyhold unrelated r" .. run .. " " .. dlWord(i))
         end)
     end
-    C_Timer.After(14, function()
-        t.copy.focusAt14, t.copy.hintAt14 = CH.focus, CH.hint
-        t.copyDone = true
+    C_Timer.After(10, function()
+        t.copy.focusAt10, t.copy.hintAt10 = CH.focus, CH.hint
+        chNote("end", ("focus=%s hint=%s"):format(tostring(CH.focus), tostring(CH.hint)))
+        Probe:Screenshot("copyhold-10s", function() t.copyDone = true end)
     end)
-    return true, "found the copy" .. (hint and " and its hint" or " (not its hint)") .. "; errors from 8 s to 13 s"
+    return true, "found the copy, its hint and Select all; the probe clicks it at 2 s, errors from 4 s to 9 s"
 end
 
 Probe:Steps("drainload", {
@@ -893,15 +926,14 @@ Probe:Steps("drainload", {
 -- the flood. The Ctrl+C test comes before any click: a click elsewhere can take the
 -- keyboard from the copy, which drainload rev 3 couldn't tell apart (owner, #67).
 Probe:Steps("copyhold", {
-    title = "The copy stays selected while errors arrive (#52)", rev = 2,
-    { text = "Open Bugsy (/bugsy), select any problem and click Copy for a bug report, so its Copy step shows. Then: 1) press Run here (it checks it finds the copy); 2) AFTER that, click Select all in Bugsy, within 8 s; 3) don't click anything else: 10 errors arrive from 8 s to 13 s.",
+    title = "The copy stays selected while errors arrive (#52)", rev = 3,
+    { text = "Open Bugsy (/bugsy), select any problem and click Copy for a bug report, so its Copy step shows. Then press Run here and don't touch anything for about 12 s: the probe clicks Bugsy's Select all itself at 2 s, then raises 10 test errors from 4 s to 9 s (Bugsy's chat line about them is expected).",
       run = chStart },
-    { text = "Waiting until 14 s. Don't click anything, here or in the game.", wait = function()
+    { text = "Waiting (about 12 s). Don't click or type anything.", wait = function()
         local t = BugsyProbeDB.drainload
-        return t and t.copyDone, "errors arriving"
-    end, timeout = 40, screenshot = "copyhold" },
-    { text = "Before clicking anything: was the report still highlighted, with the hint \"Selected: press Ctrl+C now\" under it? Look, then press Ctrl+C, then Enter, Ctrl+V into the chat line, and Escape. Only then answer: was it still highlighted and selected?", ask = true },
-    { text = "Did the chat line get the report's first line (## Bugsy report ...)?", ask = true },
+        return t and t.copyDone, "running"
+    end, timeout = 40 },
+    { text = "Did you see the report's text highlighted in Bugsy while you waited (after the probe clicked Select all)?", ask = true },
     { text = "Reload to end the procedure.", reload = true },
 })
 

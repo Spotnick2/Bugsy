@@ -186,11 +186,17 @@ Added after the Fable review (2026-11-17):
     logged at all from Run to 14 s, the hint was unselected at 14 s and Ctrl+C copied nothing.
     That can't tell "Select all wasn't clicked after Run" from "the probe didn't recognise the
     box". Bugsy itself logged nothing wrong, and no probe error.
-  - **Rev 2** finds Bugsy's copy and its hint when Run is pressed and refuses to start without
-    them (checked against Bugsy's window in the test harness). Each frame it logs the keyboard
-    on the copy or not (and who has it otherwise), every rewrite of the copy (`OnTextChanged`),
-    every change of the hint, and each error. Its errors carry a new run id, so none repeats a
-    problem on screen. Until it runs, the kept selection is covered by `test_ui` only.
+  - **Rev 2 (run #955):** it found the copy and its hint, and its log settles rev 1: from Run to
+    14 s there was no keyboard focus on the copy, no hint change and no rewrite. Select all
+    wasn't clicked in that window, so nothing was selected to keep. A procedure that needs the
+    owner to time a click there doesn't work.
+  - **Rev 3** clicks Bugsy's own Select all itself (its `OnClick`, as a player's click) at 2 s,
+    then raises the 10 errors from 4 s to 9 s, and records the state at 10 s, before its panel
+    moves on (which takes the keyboard, P12), with a screenshot. Besides focus, rewrites and the
+    hint, it logs every `SetCursorPosition`, `HighlightText`, `SetText` and `ClearFocus` on the
+    copy, so anything that ends the selection shows. Checked against Bugsy's window in the test
+    harness. Ctrl+C itself isn't asked again: a focused, highlighted box copies (P12). Until it
+    runs, the kept selection is covered by `test_ui` only.
 
 Limits of what can be measured:
 - A native handler cannot capture an error raised **before it was installed**. P5's
