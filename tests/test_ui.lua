@@ -426,6 +426,14 @@ check(hint:find("names replaced", 1, true), "the hint says the names are replace
 check(hint:find("It includes local variables.", 1, true), "and that it includes locals")
 check(hint:find("Ctrl+C", 1, true), "and to press Ctrl+C")
 check(not hint:find(UI.TEXT.characterUnknown, 1, true), "every sample's character known: no 'may remain'")
+check(hint:find("a realm name can remain", 1, true), "the realm is promised only where the game gives it (Codex, #64)")
+-- Copy for a bug report opens the Copy step directly: every character known, no warning there.
+local RUI = ns3.ReportUI
+RUI.OpenCopy(vexaId)
+local rv = RUI.view()
+eq(UI.state.draft.step, 3, "Copy for a bug report: straight to Copy")
+check(not rv.copyNote:IsShown(), "every character known: no warning on the Copy step")
+RUI.Back()
 UI.Refresh()
 eq(d3.tech.edit._text, copied, "a refresh keeps the copy in the box while copying")
 fire(d3.sections.tech.header)                  -- closed: back to the evidence as stored
@@ -436,6 +444,15 @@ eq(d3.copyHint:GetText(), UI.TEXT.asStored, "with its note")
 Store.Get(vexaId).first[1].by = nil
 UI.CopyDetails()
 check(d3.copyHint:GetText():find(UI.TEXT.characterUnknown, 1, true), "an older sample: the hint says a name may remain")
+-- ...and the Copy step says it beside the text, for each format (Codex, #64).
+RUI.OpenCopy(vexaId)
+for i, fmt in ipairs(RUI.FORMATS) do
+    fire(rv.formats.buttons[i])
+    check(rv.copyNote:IsShown(), fmt.key .. ": the older-history warning is beside the copy")
+    eq(rv.copyNote:GetText(), RUI.TEXT.characterUnknown, fmt.key .. ": its text")
+end
+RUI.Back()
+UI.state.view = "problems"; UI.Refresh()
 -- Without locals, the hint doesn't claim any.
 Store.Get(vexaId).first[1].locals = { unavailable = true, reason = "off" }
 UI.CopyDetails()

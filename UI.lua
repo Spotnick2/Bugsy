@@ -873,7 +873,8 @@ end
 -- realm names replaced, as a report does. Returns the text and the hint that says what it is.
 function UI.DetailsToCopy(p)
     local text, _, unknown = ns.Report.RedactText(UI.Details(p), p)
-    local hint = { L["Selected, with your character and realm names replaced."] }
+    -- the realm only where the game still gives it (Codex, #64)
+    local hint = { L["Selected, with your character names replaced, and their realm where the game still tells it (a realm name can remain)."] }
     local locals
     for _, list in ipairs({ p.first, p.last }) do
         for _, s in ipairs(list) do

@@ -384,6 +384,27 @@ check(nots and nots:find("1 occurrence older than Bugsy's note of the character:
 check(out.json:find("Cyra Gone", 1, true), "(a name Bugsy never saw stays: hence the disclosure)")
 local _, _, oldUnknown = Report.RedactText("x", mixedP)
 eq(oldUnknown, 1, "Copy details counts it too")
+-- The minimal report keeps the first occurrence's title: its warning stays with it (Codex, #64).
+Report.MAX_BYTES = 100
+out, pj, nots = rendered(mixedP)
+Report.MAX_BYTES = realMax
+eq(pj.privacy.trimmed[1], "all evidence: report too large", "minimal, older history")
+eq(pj.privacy.characterUnknown, 1, "minimal: the warning survives with the title")
+eq(out.characterUnknown, 1, "minimal: the review and the Copy step are told")
+check(out.markdown:find("may remain", 1, true), "minimal: Not included says it")
+
+-- A hidden realm (Codex, #64): since the 2026-11-20 hotfix the client gives "", so a realm
+-- in older text can't be matched; the texts promise only what Bugsy can do.
+loginAs("Dara", "Fen", "")
+eq(ns.API.PlayerIdentity().realm, nil, "a hidden realm is no realm")
+WoW.stack = stackAt("TestAddon", "Core.lua", 95)
+WoW.raise("Interface/AddOns/TestAddon/Core.lua:95: Dara Fen of Old Realm lost a bag")
+WoW.advance(0)
+out, pj = rendered(problemTitled("lost a bag"))
+check(out.json:find("<player> of Old Realm", 1, true), "the name is replaced, the hidden realm stays")
+check(pj.privacy.note:find("their realm where the game still gives it", 1, true), "the report's note says so")
+check(not pj.privacy.note:find("character and realm names", 1, true), "and doesn't promise every realm")
+check(ns.ReportUI.TEXT.privacy:find("a realm name can remain", 1, true), "the review says a realm name can remain")
 
 -- Word boundaries: an alt's name doesn't eat code that contains it.
 local words = { text = "Hook's HookScript failed in hook; Zoé's bag; Kaleid Sumner and Sumnerville" }

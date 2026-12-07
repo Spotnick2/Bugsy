@@ -513,8 +513,11 @@ first name and surname, which `UnitName` splits since 70374), each of its words,
 longest first. A name that starts or ends with an ASCII letter or digit matches whole words
 only there (an alt named Hook leaves `HookScript` alone). A sample saved before `by` existed
 has no known character: its occurrence says `characterUnknown`, `privacy.characterUnknown`
-counts them, and Not included and the review say a name of a character not played since may
-remain.
+counts them, and Not included, the review and the Copy step (beside the text, whatever the format:
+Copy for a bug report opens it directly) say a name of a character not played since may remain.
+The minimal report keeps the count it had at its last trim (the first occurrence's, where its
+title comes from). A realm the client hides can't be matched: the report's note, the review and
+Copy details promise the realm only where the game still gives it (Codex, #64).
 
 ## 10. Privacy and robustness
 

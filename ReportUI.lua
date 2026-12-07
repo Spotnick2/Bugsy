@@ -16,7 +16,8 @@ local ReportUI = {}
 ns.ReportUI = ReportUI
 
 ReportUI.TEXT = {
-    privacy = L["Bugsy replaces your own character and realm names: those of each character it has seen you play. Error text and context can still contain other players' names or messages: look before you paste."],
+    -- the realm only where the game still gives it: hidden since the 2026-11-20 hotfix (Codex, #64)
+    privacy = L["Bugsy replaces the names of each of your characters it has seen you play, and their realm when the game still tells it (it hides realms now, so a realm name can remain). Error text and context can still contain other players' names or messages: look before you paste."],
     -- #42: samples saved before Bugsy noted which character caught them
     characterUnknown = L["Some of it was caught before Bugsy noted which character: if one of your characters you haven't played since caught it, that name may remain."],
     unknownDestination = L["Bugsy doesn't know where this addon takes reports. Look on its download page (CurseForge, Wago) or its website for an issue tracker or comments."],
@@ -264,6 +265,10 @@ local function buildCopy(v, page)
         local d = draft(); if d then d.format = key end
         ns.UI.Refresh()
     end, 150)
+    -- #42 (Codex, #64): Copy for a bug report opens this step directly, so what may remain is
+    -- said here, beside the text the player copies, whichever format
+    v.copyNote = W.Text(page, "GameFontHighlightSmall", "accent")
+    v.copyNote:SetPoint("RIGHT", page, "RIGHT", 0, 0)
     v.copyText = W.ReadOnly(page)
     v.copyText:SetPoint("RIGHT", page, "RIGHT", 0, 0)
     v.copyHint = W.Text(page, "GameFontHighlightSmall", "muted")
@@ -464,8 +469,14 @@ local function refreshCopy(v, d)
     v.formats:SetPoint("TOPLEFT", v.destBox:IsShown() and v.destBox or v.dest, "BOTTOMLEFT", 0, -12)
     v.formats:select(d.format)
     local text, err = M.CopyText(d, d.format)
+    local unknown = not out.error and (out.characterUnknown or 0) > 0
+    v.copyNote:ClearAllPoints()
+    v.copyNote:SetPoint("TOPLEFT", v.formats, "BOTTOMLEFT", 0, -8)
+    v.copyNote:SetPoint("RIGHT", v.pages[3], "RIGHT", 0, 0)
+    v.copyNote:SetText(unknown and ReportUI.TEXT.characterUnknown or "")
+    v.copyNote:SetShown(unknown)
     v.copyText:ClearAllPoints()
-    v.copyText:SetPoint("TOPLEFT", v.formats, "BOTTOMLEFT", 0, -8)
+    v.copyText:SetPoint("TOPLEFT", unknown and v.copyNote or v.formats, "BOTTOMLEFT", 0, -8)
     v.copyText:SetPoint("BOTTOMRIGHT", v.pages[3], "BOTTOMRIGHT", 0, 24)
     v.copyText:setFixed(text and ns.UI.escape(text) or (err or ""))
     v.copyText.version = d.version          -- what the box holds (a test reads it)

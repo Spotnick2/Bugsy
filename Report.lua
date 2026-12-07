@@ -141,7 +141,7 @@ local function baseReport()
         capture = captureSection(),
         privacy = { redactions = {}, trimmed = {}, localsIncluded = false,
             note = "Error text, context and breadcrumbs can contain other players' names or messages; "
-                .. "Bugsy only replaces your own character and realm names." },
+                .. "Bugsy only replaces your own character names, and their realm where the game still gives it." },
         source = { sourceId = db and db.sourceId },
     }
 end
@@ -420,7 +420,10 @@ local function minimal(r)
         problem = { kind = Context.capped(p.kind, 16), title = Context.capped(p.title, 200), count = n(p.count),
             firstSeen = n(p.firstSeen), lastSeen = n(p.lastSeen) },
         addons = addons,
-        privacy = { trimmed = { "all evidence: report too large" }, localsIncluded = false },
+        -- the title comes from the first occurrence, which the trim steps keep to the last: its
+        -- character unknown, the warning stays with the title (Codex, #64)
+        privacy = { trimmed = { "all evidence: report too large" }, localsIncluded = false,
+            characterUnknown = r.privacy and type(r.privacy.characterUnknown) == "number" and r.privacy.characterUnknown or nil },
     }
 end
 
