@@ -329,6 +329,8 @@ Capture._body = body
 -- mode is never left from here.
 local function liveness()
     if S.mode == "collector" then return end
+    -- Called through alive() only: the getters below are the client's, or an addon's
+    -- replacement, and may throw (#53).
     local eh = G("GetErrorCallstackHeight")
     local h = eh and eh()
     if type(h) ~= "number" or not Safe.readable(h) then return end
@@ -339,6 +341,14 @@ local function liveness()
     if current ~= Capture.handler and (S.mode == "displaced" or S.mode == "native" or S.mode == "front") then
         S.mode = "chained"
     end
+end
+
+-- Liveness inside the handler's guard (#53): a getter that throws is an internal failure,
+-- never an error out of Bugsy's handler, and the call goes on (capture, the pass-on).
+-- Outside `body`, so the measured stack levels are unchanged.
+local function alive()
+    local ok, err = pcall(liveness)
+    if not ok then fail(err) end
 end
 
 -- A call into Bugsy while the front passes an error on. The first call with that
@@ -412,7 +422,7 @@ function Capture.handler(msg)
     if S.passing then whilePassing(msg); return end
     if S.mode == "collector" then S.stats.nativeInCollector = S.stats.nativeInCollector + 1; return end
     if S.busy then S.nested = S.nested + 1; return end
-    liveness()
+    alive()
     if delivered(msg) then return end
     S.busy = true
     local ok, err = pcall(body, "error", msg)
@@ -434,7 +444,7 @@ function Capture.front(msg, ...)
     elseif S.busy then
         S.nested = S.nested + 1
     else
-        liveness()
+        alive()
         if not delivered(msg) then
             S.busy = true
             local ok, err = pcall(body, "error", msg, nil, "front")
@@ -741,6 +751,15 @@ function Capture.check(afterAddon)
     if S.mode == "collector" then return S.mode end
     local get = G("geterrorhandler")
     local current = get and get()
+    -- #47: a wrapper that had replaced us gave our own entry point back. The mode follows
+    -- what is installed: native for our handler, front for our front (still passing on to
+    -- the handler it replaced). Nothing is installed or tried here.
+    if (S.mode == "displaced" or S.mode == "chained")
+        and (current == Capture.handler or (current == Capture.front and S.nextHandler)) then
+        S.mode = current == Capture.handler and "native" or "front"
+        noteChange(afterAddon, "restored")
+        return S.mode
+    end
     if current ~= Capture.handler and current ~= Capture.front and current ~= S.lastHandler then
         noteChange(afterAddon)
         -- an error already reached us through this very handler: chained, not displaced

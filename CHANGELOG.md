@@ -31,6 +31,13 @@
   connecting fails, the status says so, Bugsy tries again on its own, then picks up the errors
   that collector stored meanwhile. Before, it could say it was reading from the collector while
   it received nothing.
+- **The status recovers when another addon hands error catching back to Bugsy.** An addon can
+  take over the game's error handler for a while, then give it back. Bugsy then said, until
+  `/reload`, that monitoring was interrupted or went through that addon, even though it was
+  catching errors itself again. Now the status and new reports say so once it's back.
+- **Another addon's broken error-handler replacement can't break Bugsy's catching.** If the
+  check of which handler is installed fails, Bugsy counts it as an internal failure and still
+  records the error and passes it on.
 
 ## v0.1.0
 
