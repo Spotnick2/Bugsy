@@ -22,13 +22,30 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-if (-not (Test-Path $AddOnsPath)) { Write-Error "AddOns path not found: $AddOnsPath"; exit 1 }
+if (-not (Test-Path -LiteralPath $AddOnsPath -PathType Container)) { Write-Error "AddOns path not found: $AddOnsPath"; exit 1 }
+# Absolute from here on (#45): a relative path is read against this shell's location, once,
+# so the copy, the stale-file sweep and the probe's host all mean the same folder.
+$AddOnsPath = (Resolve-Path -LiteralPath $AddOnsPath).ProviderPath
 $ForeverProbe = if ($env:FOREVERPROBE) { $env:FOREVERPROBE } else { Join-Path (Split-Path -Parent $RepoRoot) "ForeverProbe" }
 $Toc = "!Bugsy.toc"
 
 function Deploy-Addon {
     $dest = Join-Path $AddOnsPath "!Bugsy"
     Write-Host "Deploying Bugsy -> $dest" -ForegroundColor Cyan
+    # A junction or symbolic link at !Bugsy or anywhere in it would carry the copy and the
+    # stale-file sweep into another folder (Codex, #65): refuse before writing anything.
+    # (A link inside isn't followed by -Recurse, so it is listed, and caught, as itself.)
+    if (Test-Path -LiteralPath $dest) {
+        $top = Get-Item -LiteralPath $dest -Force
+        $links = @($top) + @(if (-not ($top.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                Get-ChildItem -LiteralPath $dest -Recurse -Force }) |
+            Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }
+        if ($links) {
+            Write-Host "  links found: $(($links | ForEach-Object { $_.FullName }) -join ', ')" -ForegroundColor Red
+            Write-Error "refusing to deploy: $dest is or holds a junction or symbolic link; remove the link and deploy again"
+            exit 1
+        }
+    }
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
     # The TOC is the list of what ships.
     $lua = @(Get-Content -LiteralPath (Join-Path $RepoRoot $Toc) | ForEach-Object { $_.Trim() } |
@@ -48,10 +65,17 @@ function Deploy-Addon {
         }
         Write-Host "  $f"
     }
-    # A file removed from the repo must not linger where the client finds it.
+    # A file removed from the repo must not linger where the client finds it. Paths are taken
+    # relative to the folder as enumerated (#45: never by trimming a length off another
+    # spelling of it), and nothing outside that folder is ever removed.
     $keep = $files | ForEach-Object { $_.Replace("/", "\") }
-    Get-ChildItem -LiteralPath $dest -File -Recurse | ForEach-Object {
-        $rel = $_.FullName.Substring($dest.Length + 1)
+    $root = (Get-Item -LiteralPath $dest).FullName.TrimEnd('\', '/')
+    Get-ChildItem -LiteralPath $root -File -Recurse | ForEach-Object {
+        $rel = [IO.Path]::GetRelativePath($root, $_.FullName).Replace("/", "\")
+        # a parent component, not a name that starts with dots (..old.lua is inside: Codex, #65)
+        if ($rel -eq ".." -or $rel.StartsWith("..\") -or [IO.Path]::IsPathRooted($rel)) {
+            Write-Error "refusing to remove $($_.FullName): outside $root"; exit 1
+        }
         if ($keep -notcontains $rel) {
             Write-Host "  removing stale $rel" -ForegroundColor DarkYellow
             Remove-Item -LiteralPath $_.FullName -Force
