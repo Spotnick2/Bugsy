@@ -128,7 +128,13 @@ resetting it), and `stack`, `locals` and `time` are rewritten on some repeats. B
 weak-keyed watermark per object (`seen[obj] = counterAtLastRead`). The switch is one
 non-yielding routine: **register** the live callback, then
 **reconcile** `GetDB()`, both sharing the watermark; our event frame stays registered (D10). Registering first also covers a notification
-raised while reconciling.
+raised while reconciling. The mode becomes `collector` only once the registration has returned
+(#61): a registration that raises leaves the mode as it was (`displaced` at our load, since the
+collector keeps the handler and ours would take its errors away), is counted
+(`subscribeFailed`) and logged as an internal failure, and the status says Bugsy couldn't connect
+to the collector. Every normal check (an addon's load, login, a drain, the window) tries again;
+the reconcile that follows a successful registration reads what the collector stored meanwhile.
+One subscription a session, one reconcile per switch.
 - **Seeding** (an object read for the first time, at reconcile or in a live callback): its
   `counter` is not trusted as this session's count. An object from another session sets the
   watermark and counts nothing. An object already in this session counts **one** occurrence and
@@ -205,7 +211,15 @@ so the setting (`hidePopups`, `/bugsy popups hide|show`) is read once a session,
 
 One `drainScheduled` flag. Scheduling: if the flag is false (or was set more than a second ago:
 a watchdog, since a timer that never fires must not stop capture for good), set it and call
-`C_Timer.After(0, Drain)`; if that call fails, clear the flag and count it. `Drain` clears the flag first, processes
+`C_Timer.After(0, Drain)`; if that call fails, clear the flag, count it and keep a
+`scheduleFailing` flag (cleared when a timer is armed again), which the status shows with the
+occurrences waiting (`Capture.waiting`: a record's own count and each count entry's repeats, "at
+least" when one is a lower bound) (#60). Work a failed timer left in memory doesn't wait for the
+next error: `Capture.recover`, called from outside the error path (the window opening, an addon's
+load, login, and the open window's `OnUpdate` twice a second, which needs no timer), tries one
+timer and, if that fails too, drains right there under the same budget. One attempt a call, never
+a loop, and a record leaves the queue once, so nothing is processed twice. The open window also
+redraws its footer when the health changed without a store change. `Drain` clears the flag first, processes
 records under a budget (at most 50 records **or** 4 ms by `debugprofilestop`, each record's own work
 bounded by the byte caps), each under `pcall` (a failing record is dropped and counted), and
 reschedules itself while work remains. **Pending work** is the queue **and** the count map (§6):

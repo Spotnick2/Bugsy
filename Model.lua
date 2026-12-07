@@ -152,6 +152,10 @@ function M.Health()
     local _, lost, failures = B.Status()
     lines = B.StatusLines()
     if S.mode == "displaced" then
+        -- #61: the collector holds the handler and its callback couldn't be registered yet
+        if (S.stats.subscribeFailed or 0) > 0 and ns.Capture.collectorUsable() then
+            return { level = "bad", text = L["Monitoring interrupted: Bugsy couldn't connect to the other error collector yet. It tries again on its own."], lines = lines }
+        end
         return { level = "bad", text = L["Monitoring interrupted: another addon replaced the error handler."], lines = lines }
     end
     if S.health and S.health.pause then
@@ -161,6 +165,13 @@ function M.Health()
     if lost > 0 then notes[#notes + 1] = (L["%d errors only counted (a flood)"]):format(lost) end
     if failures > 0 then notes[#notes + 1] = (L["%d internal failures"]):format(failures) end
     if S.forward and S.forward.suspended then notes[#notes + 1] = L["passing errors on is suspended"] end
+    -- #60: the game's timer failed; what it left is recorded when the window opens
+    if S.scheduleFailing then
+        local n, lowerBound = ns.Capture.waiting()
+        notes[#notes + 1] = n == 0 and L["the game's timer failed: new errors wait until Bugsy's window is open"]
+            or (lowerBound and (L["at least %d errors waiting: the game's timer failed"]):format(n)
+                or (L["%d errors waiting: the game's timer failed"]):format(n))
+    end
     if #notes > 0 then
         return { level = "warn", text = L["Monitoring active, with limits: "] .. table.concat(notes, ", "), lines = lines }
     end

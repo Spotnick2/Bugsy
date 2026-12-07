@@ -105,10 +105,13 @@ Capture.onHealth = function()
     API.After(0, flushNotices)
 end
 
+-- The notice can fail (its timer can throw, #66): that never stops the window's refresh.
+-- The notice stays pending, for the next change to try again.
 Store.OnChange(function(what, p)
     if what == "new" and not (p and p.muted) then
         pendingNew = pendingNew + 1
-        flushNotices()
+        local ok, err = pcall(flushNotices)
+        if not ok then Capture.fail(err) end
     end
     if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
 end)
@@ -140,11 +143,12 @@ boot:SetScript("OnEvent", function(_, event, name)
             -- Blizzard's warning window, should it load after Bugsy.
             if name == "Blizzard_ScriptErrorsFrame" and Capture.state.hidePopups then pcall(Capture.SuppressPopups) end
             Capture.check(name)
+            pcall(Capture.recover)   -- #60: a failed timer's leftovers, at the next addon's load
         end
     elseif event == "PLAYER_LOGIN" then
         pcall(function() Store.NoteCharacter(ns.API.PlayerIdentity()) end)
         Capture.check("PLAYER_LOGIN")
-        Capture.schedule()
+        pcall(Capture.recover)       -- a timer for what's waiting; drained here if none can be armed (#60)
         -- The window's look, after capture is settled; never on the capture path, and a
         -- failure here leaves the Forever look (Theme reads nil as Forever).
         if ns.Theme then pcall(ns.Theme.Decide) end

@@ -18,6 +18,13 @@
   names aren't replaced there.
 - Your surname is now replaced as part of your character name. Bugsy used to treat it as your
   realm.
+- **An error caught when the game's timer fails is no longer left waiting unseen.** Bugsy's
+  window records it when it opens and while it's open, and so do the next addon's load and login.
+  Until then the status says how many errors are waiting instead of "Monitoring active".
+- **Reading from another error collector starts only once Bugsy is connected to it.** If
+  connecting fails, the status says so, Bugsy tries again on its own, then picks up the errors
+  that collector stored meanwhile. Before, it could say it was reading from the collector while
+  it received nothing.
 
 ## v0.1.0
 

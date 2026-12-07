@@ -172,4 +172,63 @@ local ns3 = loadAddon()
 eq(ns3.Capture.state.mode, "native", "an unusable collector global is ignored")
 setCollector(nil)
 
+-- 4. A collector whose first callback registration fails (#61): collector mode only once
+-- the live callback is registered; the failure shown; retried at a normal check; one
+-- subscription and one reconcile.
+WoW.reset()
+local bg4 = standIn(9)
+setCollector(bg4)
+local getDB = 0
+local realGetDB = bg4.GetDB
+function bg4:GetDB() getDB = getDB + 1; return realGetDB(self) end
+local realRegister, regFail = EventRegistry.RegisterCallback, true
+EventRegistry.RegisterCallback = function(self, event, fn, owner)
+    if event == COLLECTOR.event and regFail then error("registry busy") end
+    return realRegister(self, event, fn, owner)
+end
+EventRegistry._cb[COLLECTOR.event] = nil
+local sets = 0
+seterrorhandler = function() sets = sets + 1 end      -- the collector's no-op, counting
+local ns4 = loadAddon()
+local C4, S4 = ns4.Capture, ns4.Store
+eq(C4.state.mode, "displaced", "the registration failed: not collector mode")
+eq(C4.state.subscribed, nil, "not subscribed")
+eq(C4.state.stats.subscribeFailed, 2, "each attempt's failure counted (at load, and login's check)")
+check(C4.state.failures >= 1 and C4.state.failureLog[#C4.state.failureLog]:find("registry busy", 1, true),
+    "and kept with its message")
+eq(sets, 0, "Bugsy doesn't take the handler from the collector")
+eq(getDB, 0, "no reconcile without the live callback")
+local h4 = ns4.Model.Health()
+eq(h4.level, "bad", "the status doesn't say monitoring")
+check(h4.text:find("couldn't connect to the other error collector", 1, true), "it says why: " .. h4.text)
+local said
+for _, l in ipairs(C4.limits()) do if l:find("couldn't connect to the other error collector (2 attempts failed)", 1, true) then said = true end end
+check(said, "the status lines and reports say it")
+bg4:Grab("caught in the gap")                         -- the collector stores it; no one is listening
+eq(#(EventRegistry._cb[COLLECTOR.event] or {}), 0, "no callback registered yet")
+-- the registry works again; the next normal check (an addon loads) retries
+regFail = false
+WoW.fire("ADDON_LOADED", "SomeAddon")
+eq(C4.state.mode, "collector", "the retry succeeds: collector mode")
+eq(#EventRegistry._cb[COLLECTOR.event], 1, "one subscription")
+eq(getDB, 1, "one reconcile")
+drain()
+local gap
+for _, p in ipairs(S4.List("all", true)) do if p.title == "caught in the gap" then gap = p end end
+eq(gap and gap.count, 1, "the reconcile reads what the collector stored meanwhile, once")
+WoW.fire("ADDON_LOADED", "AnotherAddon")
+C4.check("drain")
+eq(#EventRegistry._cb[COLLECTOR.event], 1, "later checks: still one subscription")
+eq(getDB, 1, "and no second reconcile")
+bg4:Grab("caught in the gap")
+drain()
+eq(gap.count, 2, "a live repeat counts once")
+local h4b = ns4.Model.Health()
+check(h4b.level ~= "bad" and h4b.text:find("^Monitoring active"), "monitoring, truthfully, now: " .. h4b.text)
+check(h4b.text:find("internal failures", 1, true), "the earlier failures stay visible")
+for _, l in ipairs(C4.limits()) do check(not l:find("couldn't connect", 1, true), "the connect line is gone") end
+EventRegistry.RegisterCallback = realRegister
+seterrorhandler = realSet
+setCollector(nil)
+
 done("test_collector")
