@@ -775,20 +775,69 @@ local function dlFlood()
     end)
     return true, "scheduled"
 end
-local function dlCopyErrors()
+-- The copy while errors arrive (#52), measured rather than only asked: drainload's rev 3
+-- run saw the hint unselected at 14 s and Ctrl+C reach no text box, but the owner may
+-- have clicked elsewhere first. Each frame from Run until the reload, this logs whether
+-- the keyboard is on Bugsy's copy (a multi-line box inside BugsyFrame), when it leaves,
+-- every rewrite of that box (OnTextChanged; `user` false = Bugsy's SetText), and each error.
+local CH = { log = nil, start = 0, hooked = setmetatable({}, { __mode = "k" }), last = nil }
+local function chNote(what, extra)
+    local log = CH.log
+    if not log or #log >= 60 then return end
+    log[#log + 1] = { at = ("%.2f"):format(GetTime() - CH.start), what = what, extra = extra }
+end
+local function chCopyBox(f)
+    local root = G("BugsyFrame")
+    if not (root and f and f.GetObjectType and f:GetObjectType() == "EditBox") then return nil end
+    if not (f.IsMultiLine and f:IsMultiLine()) then return nil end
+    local p = f
+    for _ = 1, 12 do
+        p = p and p.GetParent and p:GetParent()
+        if p == root then return f end
+    end
+    return nil
+end
+local function chHead(f)
+    local ok, text = pcall(f.GetText, f)
+    return ok and type(text) == "string" and text:sub(1, 24) or "?"
+end
+local function chStart()
     local t = BugsyProbeDB.drainload or {}
     BugsyProbeDB.drainload = t
-    t.copyDone = nil
+    t.copyDone, t.copy = nil, { log = {} }
+    CH.log, CH.start, CH.last = t.copy.log, GetTime(), false
+    local focus = G("GetCurrentKeyBoardFocus")
+    CH.tracker = CH.tracker or CreateFrame("Frame")
+    CH.tracker:SetScript("OnUpdate", function()
+        local box = chCopyBox(focus and focus() or nil)
+        if box and not CH.hooked[box] then
+            CH.hooked[box] = true
+            box:HookScript("OnTextChanged", function(self, user)
+                if CH.log then chNote(user and "typed" or "rewrite", chHead(self)) end
+            end)
+        end
+        local now = box ~= nil
+        if now ~= CH.last then
+            CH.last = now
+            chNote(now and "focus" or "blur", box and chHead(box) or nil)
+        end
+    end)
     local run = t.run or "x"
     for i = 1, 10 do
-        C_Timer.After(8 + i * 0.5, function() error("BugsyProbe drainload unrelated r" .. run .. " " .. dlWord(i), 0) end)
+        C_Timer.After(8 + i * 0.5, function()
+            chNote("error", i)
+            dlRaise("BugsyProbe drainload unrelated r" .. run .. " " .. dlWord(i))
+        end)
     end
-    C_Timer.After(14, function() t.copyDone = true end)
+    C_Timer.After(14, function()
+        t.copy.focusAt14 = CH.last
+        t.copyDone = true
+    end)
     return true, "errors from 8 s to 13 s"
 end
 
 Probe:Steps("drainload", {
-    title = "Drain load with the window open (#46, #52)", rev = 3,
+    title = "Drain load with the window open (#46)", rev = 4,
     { text = "Start from a fresh /reload. Press Run: 120 different errors over 12 s fill Bugsy's history.",
       run = dlSeed },
     { text = "Waiting for them (about 14 s).", wait = function()
@@ -802,14 +851,22 @@ Probe:Steps("drainload", {
         return t and t.flood ~= nil, "running"
     end, timeout = 40, screenshot = "drainload-window" },
     { text = "Did the game stutter or freeze while Bugsy's list updated?", ask = true },
-    { text = "In Bugsy, select any problem, click Copy for a bug report. Then press Run here, and within 8 s click Select all in Bugsy's Copy step. Errors arrive from 8 s to 13 s.",
-      run = dlCopyErrors },
-    { text = "Waiting until 14 s. Don't click anything.", wait = function()
+    { text = "Reload to end the procedure.", reload = true },
+})
+
+-- The copy's selection while errors arrive (#52), on its own so it can run again without
+-- the flood. The Ctrl+C test comes before any click: a click elsewhere can take the
+-- keyboard from the copy, which drainload rev 3 couldn't tell apart (owner, #67).
+Probe:Steps("copyhold", {
+    title = "The copy stays selected while errors arrive (#52)", rev = 1,
+    { text = "Open Bugsy (/bugsy), select any problem and click Copy for a bug report. Then press Run here. Within 8 s, click Select all in Bugsy's Copy step, then don't click anything at all: 10 errors arrive from 8 s to 13 s.",
+      run = chStart },
+    { text = "Waiting until 14 s. Don't click anything, here or in the game.", wait = function()
         local t = BugsyProbeDB.drainload
         return t and t.copyDone, "errors arriving"
-    end, timeout = 40, screenshot = "drainload-copy" },
-    { text = "Is the report in Bugsy's Copy step still highlighted, and does its hint still say it's selected?", ask = true },
-    { text = "Without clicking into Bugsy's box, press Ctrl+C, then paste into a chat line (then Escape): did it paste the report's first line?", ask = true },
+    end, timeout = 40, screenshot = "copyhold" },
+    { text = "Before clicking anything: was the report still highlighted, with the hint \"Selected: press Ctrl+C now\" under it? Look, then press Ctrl+C, then Enter, Ctrl+V into the chat line, and Escape. Only then answer: was it still highlighted and selected?", ask = true },
+    { text = "Did the chat line get the report's first line (## Bugsy report ...)?", ask = true },
     { text = "Reload to end the procedure.", reload = true },
 })
 

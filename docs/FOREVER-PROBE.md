@@ -167,17 +167,24 @@ Added after the Fable review (2026-11-17):
   window opens) is covered by `test_health` only.
 - **Not measured**: the collector's `EventRegistry` registration failing (#61). The retry and its
   status are covered by `test_collector` only.
-- **To measure: `drainload`** (#46, #52). With 120 problems stored and the History window open, 400
-  repeats in 5 bursts of 80 (under the client's pause at 100) fill the count map: the longest frame,
-  the most records waiting and the frames until none wait. The seed and the flood raise from one
-  line, so the flood repeats the seeded problems (one signature each); the record says whether
-  they absorbed it (`absorbed`: no new problem, occurrences grown by what was raised, the repeats
-  the count map credits to `unconfirmedRepeats` included), and a run where they didn't isn't an
-  acceptance result (Codex, #67). `viaCountMap` is how many went through the count map: a run
-  where it's 0 didn't exercise it. Then a report's copy, selected, while
-  10 unrelated errors arrive: is it still selected, and does Ctrl+C copy it? Until it runs, the
-  drain's shared budget and the once-a-frame redraw are covered by `test_capture` and `test_ui`
-  only.
+- **Measured: `drainload`** (#46; rev 3, run #950, 1.60.1.71309, 2026-12-07, front mode, ~145 fps).
+  With 120 problems stored and the History window open, 400 repeats in 5 bursts of 80 (under the
+  client's pause at 100) fill the count map. The seed and the flood raise from one line, so the
+  flood repeats the seeded problems (Codex, #67). Result:
+  - `absorbed` true: still 120 problems, their occurrences grew by exactly 400, 292 of them
+    through the count map (`viaCountMap`, credited to `unconfirmedRepeats`); none lost, no
+    internal failure.
+  - The longest frame was **19.6 ms** over 603 frames; at most 80 records waited, and none after
+    135 frames (about a second). The owner saw no stutter or freeze.
+  - A run with `absorbed` false, or `viaCountMap` 0, isn't an acceptance result.
+- **To measure: `copyhold`** (#52). Rev 3 of `drainload` also asked about a report's copy while
+  10 unrelated errors arrive, and was **inconclusive**: at 14 s the screenshot showed the Copy
+  step's hint unselected, and Ctrl+C reached no text box, but the owner's last click was on the
+  probe's panel, which had the keyboard. `copyhold` (its own procedure now) asks for Run first,
+  then Select all in Bugsy as the last click, and the Ctrl+C test before any other click. It
+  logs, each frame, whether the keyboard is on Bugsy's copy, when it leaves, every rewrite of
+  that box (`OnTextChanged`) and each error's arrival. Until it runs, the kept selection is
+  covered by `test_ui` only.
 
 Limits of what can be measured:
 - A native handler cannot capture an error raised **before it was installed**. P5's
