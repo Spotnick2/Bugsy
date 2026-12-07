@@ -32,6 +32,7 @@ function Seed([string]$addons) {
         (Join-Path $addons "!BugsyOld") | Out-Null
     Set-Content -LiteralPath (Join-Path $addons "!Bugsy\Stale.lua") -Value "stale"
     Set-Content -LiteralPath (Join-Path $addons "!Bugsy\Media\Stale.tga") -Value "stale"
+    Set-Content -LiteralPath (Join-Path $addons "!Bugsy\..old.lua") -Value "stale"   # dots, not a parent (Codex, #65)
     Set-Content -LiteralPath (Join-Path $addons "Sibling.txt") -Value "keep"
     Set-Content -LiteralPath (Join-Path $addons "Other\Other.lua") -Value "keep"
     Set-Content -LiteralPath (Join-Path $addons "!BugsyOld\Core.lua") -Value "keep"   # a name that starts the same
@@ -53,6 +54,7 @@ function Verify([string]$addons, [string]$label) {
     Check ($missing.Count -eq 0) "${label}: the $($expected.Count) files the TOC, Media and the licence make, as in the repo$(if ($missing.Count) { ': missing or different ' + ($missing -join ', ') })"
     Check (-not (Test-Path -LiteralPath (Join-Path $dest "Stale.lua"))) "${label}: a stale file in !Bugsy is removed"
     Check (-not (Test-Path -LiteralPath (Join-Path $dest "Media\Stale.tga"))) "${label}: and one in its Media folder"
+    Check (-not (Test-Path -LiteralPath (Join-Path $dest "..old.lua"))) "${label}: and one named ..old.lua"
     foreach ($keep in @("Sibling.txt", "Other\Other.lua", "!BugsyOld\Core.lua")) {
         Check (Test-Path -LiteralPath (Join-Path $addons $keep)) "${label}: $keep beside it stays"
     }
@@ -87,10 +89,34 @@ try {
     Check ((Run-Deploy "AddOns" (Join-Path $work "rel")) -eq 0) "again: the deploy succeeds"
     Verify $again "again"
     Check ((Run-Deploy "NoSuchFolder" $work) -ne 0) "a missing AddOns folder is refused"
+
+    # A junction at !Bugsy, or inside it, would carry the copy and the sweep into another
+    # folder (Codex, #65): refused before anything is written, the other folder untouched.
+    foreach ($j in @(@{ label = "a junction at !Bugsy"; link = "!Bugsy" },
+                     @{ label = "a junction at !Bugsy\Media"; link = "!Bugsy\Media" })) {
+        $base = Join-Path $work ("junction-" + [guid]::NewGuid().ToString("N").Substring(0, 6))
+        $addons = Join-Path $base "AddOns"
+        $elsewhere = Join-Path $base "Elsewhere"
+        New-Item -ItemType Directory -Force -Path $elsewhere, (Join-Path $addons "!Bugsy") | Out-Null
+        Set-Content -LiteralPath (Join-Path $elsewhere "Victim.lua") -Value "not Bugsy's"
+        $link = Join-Path $addons $j.link
+        if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force }
+        New-Item -ItemType Junction -Path $link -Target $elsewhere | Out-Null
+        $code = Run-Deploy $addons $work
+        Check ($code -ne 0) "$($j.label): the deploy is refused (exit $code)"
+        Check (Test-Path -LiteralPath (Join-Path $elsewhere "Victim.lua")) "$($j.label): the linked folder's file stays"
+        Check (@(Get-ChildItem -LiteralPath $elsewhere -Force).Count -eq 1) "$($j.label): nothing is written into it"
+        Check (-not (Test-Path -LiteralPath (Join-Path $addons "!Bugsy\$Toc"))) "$($j.label): nothing is deployed"
+    }
 } finally {
     # Only the folder this test made, under the temp folder.
     if ((Test-Path -LiteralPath $work) -and $work.StartsWith($temp, [StringComparison]::OrdinalIgnoreCase) -and
         (Split-Path -Leaf $work) -like "bugsy-deploy-*") {
+        # the junctions first, as links (never through them), then the rest
+        Get-ChildItem -LiteralPath $work -Recurse -Directory -Force |
+            Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint } |
+            Sort-Object { $_.FullName.Length } -Descending |
+            ForEach-Object { [IO.Directory]::Delete($_.FullName) }
         Remove-Item -LiteralPath $work -Recurse -Force
     }
 }

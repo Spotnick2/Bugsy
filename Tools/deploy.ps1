@@ -32,6 +32,20 @@ $Toc = "!Bugsy.toc"
 function Deploy-Addon {
     $dest = Join-Path $AddOnsPath "!Bugsy"
     Write-Host "Deploying Bugsy -> $dest" -ForegroundColor Cyan
+    # A junction or symbolic link at !Bugsy or anywhere in it would carry the copy and the
+    # stale-file sweep into another folder (Codex, #65): refuse before writing anything.
+    # (A link inside isn't followed by -Recurse, so it is listed, and caught, as itself.)
+    if (Test-Path -LiteralPath $dest) {
+        $top = Get-Item -LiteralPath $dest -Force
+        $links = @($top) + @(if (-not ($top.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                Get-ChildItem -LiteralPath $dest -Recurse -Force }) |
+            Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }
+        if ($links) {
+            Write-Host "  links found: $(($links | ForEach-Object { $_.FullName }) -join ', ')" -ForegroundColor Red
+            Write-Error "refusing to deploy: $dest is or holds a junction or symbolic link; remove the link and deploy again"
+            exit 1
+        }
+    }
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
     # The TOC is the list of what ships.
     $lua = @(Get-Content -LiteralPath (Join-Path $RepoRoot $Toc) | ForEach-Object { $_.Trim() } |
@@ -58,7 +72,8 @@ function Deploy-Addon {
     $root = (Get-Item -LiteralPath $dest).FullName.TrimEnd('\', '/')
     Get-ChildItem -LiteralPath $root -File -Recurse | ForEach-Object {
         $rel = [IO.Path]::GetRelativePath($root, $_.FullName).Replace("/", "\")
-        if ($rel.StartsWith("..") -or [IO.Path]::IsPathRooted($rel)) {
+        # a parent component, not a name that starts with dots (..old.lua is inside: Codex, #65)
+        if ($rel -eq ".." -or $rel.StartsWith("..\") -or [IO.Path]::IsPathRooted($rel)) {
             Write-Error "refusing to remove $($_.FullName): outside $root"; exit 1
         }
         if ($keep -notcontains $rel) {
