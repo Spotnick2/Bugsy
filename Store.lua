@@ -14,6 +14,7 @@ Store.FIRST, Store.LAST = 2, 3
 Store.CALL_PATHS = 20
 Store.ADDONS, Store.VERSIONS = 8, 10
 Store.RECENT_SESSIONS = 3
+Store.MAX_CHARACTERS = 50   -- the account's characters a report replaces the names of (#42)
 Store.TITLE_MAX = 200
 -- New problems a session may create; past it, a new one is only counted, so one
 -- session's flood of unique errors cannot evict every older problem.
@@ -67,6 +68,14 @@ end
 
 local function str(v) return isStr(v, 512) and v or nil end
 
+-- One of the account's characters (#42): { full = "First Surname", realm }. Local
+-- bookkeeping only: a report uses it to replace the player's own names, never exports it.
+local function cleanIdentity(v)
+    if type(v) ~= "table" or not isStr(v.full, 64) or v.full == "" or not optStr(v.realm, 64) then return nil end
+    return { full = v.full, realm = v.realm ~= "" and v.realm or nil, seen = isCount(v.seen) and v.seen or nil }
+end
+Store.cleanIdentity = cleanIdentity
+
 -- Stored evidence (message, stack, locals): a string, a cut string or a marker.
 local function cleanEvidence(v)
     if type(v) == "string" then return v end
@@ -82,6 +91,8 @@ local function cleanSample(s)
     if s.build ~= nil and type(s.build) ~= "number" and not isStr(s.build, 16) then s.build = nil end
     if s.at ~= nil and not isCount(s.at) then s.at = nil end
     s.message, s.stack, s.locals = cleanEvidence(s.message), cleanEvidence(s.stack), cleanEvidence(s.locals)
+    s.by = cleanIdentity(s.by)
+    if s.by then s.by.seen = nil end
     local e = s.event
     if e ~= nil and (type(e) ~= "table" or not optStr(e.name, 64) or not optStr(e.addon, 200) or not optStr(e.func, 200)) then
         s.event = nil
@@ -207,10 +218,32 @@ function Store.adopt(saved)
         end
     end
     saved.mutes, saved.muteCount = mutes, m
+    saved.characters = cleanList(saved.characters, Store.MAX_CHARACTERS, cleanIdentity)
     saved.stats.newCapped = isCount(saved.stats.newCapped) and saved.stats.newCapped or 0
     Store.sessionNew = 0
+    Store.character = nil
     db = saved
     return db
+end
+
+-- The character playing now (#42): stamped on each sample this session, and kept in the
+-- account's list (the most recently seen MAX_CHARACTERS), so a report prepared on another
+-- character still replaces this one's names. Called at load and at login; nil is ignored.
+function Store.NoteCharacter(identity)
+    local id = cleanIdentity(identity)
+    if not (db and id) then return end
+    id.seen = nil
+    Store.character = id
+    local list, now = db.characters, API.Now()
+    for _, c in ipairs(list) do
+        if c.full == id.full and c.realm == id.realm then c.seen = now; return end
+    end
+    list[#list + 1] = { full = id.full, realm = id.realm, seen = now }
+    if #list > Store.MAX_CHARACTERS then
+        local oldest = 1
+        for i, c in ipairs(list) do if (c.seen or 0) < (list[oldest].seen or 0) then oldest = i end end
+        table.remove(list, oldest)
+    end
 end
 
 -- Mutes ---------------------------------------------------------------------
@@ -405,7 +438,9 @@ function Store.record(rec)
         stackOrigin = rec.stackOrigin, observedAt = rec.observedAt or now,
         inCombat = rec.inCombat, instanceType = rec.instanceType, taintLog = rec.taintLog,
         message = rec.message, stack = rec.stack, locals = rec.locals, exactSignature = exact,
-        event = rec.event, handled = rec.handled, versions = versions, count = count }
+        event = rec.event, handled = rec.handled, versions = versions, count = count,
+        -- the character it was captured on (#42): local, a report removes it
+        by = Store.character and { full = Store.character.full, realm = Store.character.realm } or nil }
     noteSample(p, occ)
     if count > 1 then p.sampledOut = (p.sampledOut or 0) + count - 1 end
     -- "new" = new to this session: a known problem coming back gets its notice too

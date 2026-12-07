@@ -132,6 +132,8 @@ boot:SetScript("OnEvent", function(_, event, name)
             -- a session like front (they can't be put back without a reload).
             Capture.state.hidePopups = db.settings.hidePopups ~= false
             if Capture.state.hidePopups then pcall(Capture.SuppressPopups) end
+            -- the character, before the first sample is stored (#42); again at login if unknown yet
+            pcall(function() Store.NoteCharacter(ns.API.PlayerIdentity()) end)
             Capture.sink = { record = Store.record, count = Store.count }
             Capture.schedule()
         else
@@ -140,6 +142,7 @@ boot:SetScript("OnEvent", function(_, event, name)
             Capture.check(name)
         end
     elseif event == "PLAYER_LOGIN" then
+        pcall(function() Store.NoteCharacter(ns.API.PlayerIdentity()) end)
         Capture.check("PLAYER_LOGIN")
         Capture.schedule()
         -- The window's look, after capture is settled; never on the capture path, and a

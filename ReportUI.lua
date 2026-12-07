@@ -16,7 +16,9 @@ local ReportUI = {}
 ns.ReportUI = ReportUI
 
 ReportUI.TEXT = {
-    privacy = L["Bugsy replaces your own character and realm names. Error text and context can still contain other players' names or messages: look before you paste."],
+    privacy = L["Bugsy replaces your own character and realm names: those of each character it has seen you play. Error text and context can still contain other players' names or messages: look before you paste."],
+    -- #42: samples saved before Bugsy noted which character caught them
+    characterUnknown = L["Some of it was caught before Bugsy noted which character: if one of your characters you haven't played since caught it, that name may remain."],
     unknownDestination = L["Bugsy doesn't know where this addon takes reports. Look on its download page (CurseForge, Wago) or its website for an issue tracker or comments."],
     -- The bottom bar already says nothing is sent (#31: seen twice in game).
     copyHint = L["Select all, then press Ctrl+C, and paste it where the author asked."],
@@ -428,7 +430,8 @@ local function refreshReview(v, d)
     local dest = out.destination or {}
     R.destination.body:SetText(dest.known and ns.UI.escape(dest.url) or ReportUI.TEXT.unknownDestination)
     R.privacy.head:SetText(L["Privacy"])
-    R.privacy.body:SetText(ReportUI.TEXT.privacy .. (out.localsIncluded and ("\n" .. L["It includes local variables captured with this error."]) or ""))
+    R.privacy.body:SetText(ReportUI.TEXT.privacy .. (out.localsIncluded and ("\n" .. L["It includes local variables captured with this error."]) or "")
+        .. ((out.characterUnknown or 0) > 0 and ("\n" .. ReportUI.TEXT.characterUnknown) or ""))
     local y = 0
     for _, key in ipairs({ "addon", "description", "attached", "environment", "destination", "privacy" }) do
         local r = R[key]

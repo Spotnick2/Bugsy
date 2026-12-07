@@ -7,6 +7,16 @@
   keep them, and the report no longer says they're "off". Errors caught while locals were off say
   so, and so do warnings and blocked actions, which never have local variables. When a report is
   too large and its locals are removed, nothing claims they're still there.
+- **Your other characters' names are replaced too.** An error caught on one character and
+  reported from another no longer keeps the first one's name or realm, even when one problem was
+  caught on several of your characters. Bugsy learns each character when you play it. For errors
+  caught before this update, the report says that a name of a character you haven't played since
+  may remain.
+- **Copy details replaces your names too**, like a bug report, and says whether the copy includes
+  local variables. The technical details still show the error as it was stored, and say that the
+  names aren't replaced there.
+- Your surname is now replaced as part of your character name. Bugsy used to treat it as your
+  realm.
 
 ## v0.1.0
 

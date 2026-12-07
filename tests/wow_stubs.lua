@@ -29,6 +29,7 @@ local function resetBugsy()
         { name = "!Bugsy", title = "Bugsy", loaded = true, meta = { Version = "dev" } },
     }
     WoW.playerName, WoW.realm = "Karuzo", "Morphisto"
+    WoW.surname = nil   -- Forever: UnitName("player") gives it as its 2nd return since 70374
     WoW.lines = {}
     WoW.shift = false
     WoW.interfaces, WoW.disabledAddOns = {}, {}
@@ -78,7 +79,10 @@ WOW_PROJECT_ID = 21
 function date(fmt, t) return os.date(fmt, t or WoW.clock) end
 function time() return WoW.clock end
 function GetBuildInfo() return "1.60.1", "70959", "Nov 13 2026", 16001 end
-function UnitName(unit) if unit == "player" then return WoW.playerName, nil end end
+function UnitName(unit) if unit == "player" then return WoW.playerName, WoW.surname end end
+function GetUnitName(unit, showServer)
+    if unit == "player" then return WoW.surname and (WoW.playerName .. " " .. WoW.surname) or WoW.playerName end
+end
 function GetRealmName() return WoW.realm end
 function IsInInstance() return WoW.instance ~= "none", WoW.instance end
 function debugprofilestop() return WoW.ms end

@@ -178,17 +178,36 @@ function API.AddOnList()
     return out
 end
 
-function API.PlayerName()
-    local f = G("UnitName")
-    if not f then return nil end
-    local ok, name, realm = pcall(f, "player")
-    if not ok then return nil end
-    name, realm = Safe.string(name), Safe.string(realm)
-    if not realm or realm == "" then
-        local gr = G("GetRealmName")
-        if gr then local ok2, r = pcall(gr); realm = ok2 and Safe.string(r) or nil end
+local function nonEmpty(s)
+    s = Safe.string(s)
+    if s then s = s:match("^%s*(.-)%s*$") end
+    return s ~= "" and s or nil
+end
+
+-- The logged-in character: { full = "First Surname", realm }, or nil. Forever characters have
+-- a surname, and UnitName("player") splits it into its second return since 70374, where the
+-- realm used to be; GetUnitName(unit, false) gives the whole name (porting guide, "Characters
+-- have surnames"). The realm is "" since the 2026-11-20 hotfix: absent then (#42).
+function API.PlayerIdentity()
+    local full
+    local gun = G("GetUnitName")
+    if gun then
+        local ok, n = pcall(gun, "player", false)
+        full = ok and nonEmpty(n) or nil
     end
-    return name, realm
+    if not full then
+        local un = G("UnitName")
+        if not un then return nil end
+        local ok, first, second = pcall(un, "player")
+        if not ok then return nil end
+        first, second = nonEmpty(first), nonEmpty(second)
+        if not first then return nil end
+        full = second and (first .. " " .. second) or first
+    end
+    local realm
+    local gr = G("GetRealmName")
+    if gr then local ok, r = pcall(gr); realm = ok and nonEmpty(r) or nil end
+    return { full = full, realm = realm }
 end
 
 ns._test = ns._test or {}

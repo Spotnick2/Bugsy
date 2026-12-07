@@ -146,13 +146,31 @@ local function baseReport()
     }
 end
 
+-- The identities to replace in each built report (#42), kept beside it, never in it.
+local identitiesOf = setmetatable({}, { __mode = "k" })
+
+-- How many occurrences were captured before Bugsy noted the character (#42).
+local function unknownCharacters(occurrences)
+    local n = 0
+    for _, o in ipairs(occurrences or {}) do if type(o) == "table" and o.characterUnknown then n = n + 1 end end
+    return n > 0 and n or nil
+end
+
 -- A report for one stored problem.
 function Report.ForProblem(p, answers)
     local r = baseReport()
     r.source.problemId = p.id
-    local occurrences = {}
-    for _, s in ipairs(p.first) do occurrences[#occurrences + 1] = copy(s) end
-    for _, s in ipairs(p.last) do occurrences[#occurrences + 1] = copy(s) end
+    local occurrences, samples = {}, {}
+    for _, s in ipairs(p.first) do samples[#samples + 1] = s end
+    for _, s in ipairs(p.last) do samples[#samples + 1] = s end
+    for i, s in ipairs(samples) do
+        local o = copy(s)
+        -- who captured it stays local (#42): only whether Bugsy knew is reported
+        o.by = nil
+        if type(s.by) ~= "table" then o.characterUnknown = true end
+        occurrences[i] = o
+    end
+    identitiesOf[r] = Report.Identities(samples)
     local newest = occurrences[#occurrences]
     local versions = {}
     for _, a in ipairs(p.addons or {}) do versions[a.name] = copy(a.versions) end
@@ -181,6 +199,7 @@ function Report.ForProblem(p, answers)
     r.explanations = explanationsFor(p, newest)
     for _, e in ipairs(r.explanations) do if e.noise then r.problem.noise = true end end
     r.privacy.localsIncluded = anyLocals(occurrences)   -- Fit sets it again on what fits
+    r.privacy.characterUnknown = unknownCharacters(occurrences)
     return r
 end
 
@@ -209,16 +228,64 @@ end
 
 local function escapePattern(s) return (s:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")) end
 
+-- The pattern for one name: whole words where it starts and ends with an ASCII letter or digit,
+-- so "Hook" leaves HookScript alone (several characters' names are replaced, #42). A name
+-- with a non-ASCII end is matched anywhere: a frontier can't see a UTF-8 letter.
+local function namePattern(s)
+    local p = escapePattern(s)
+    if s:match("^%w") then p = "%f[%w]" .. p end
+    if s:match("%w$") then p = p .. "%f[%W]" end
+    return p
+end
+
+-- The account's own characters a report replaces the names of (#42): the one playing now,
+-- the account's list, and each given sample's capturing character. Local only: the list
+-- never goes into a report. Deduplicated; a nil entry is skipped.
+function Report.Identities(samples)
+    local out, seen = {}, {}
+    local function add(id)
+        if type(id) ~= "table" or type(id.full) ~= "string" then return end
+        local key = id.full .. "\0" .. tostring(id.realm)
+        if seen[key] then return end
+        seen[key] = true
+        out[#out + 1] = { full = id.full, realm = type(id.realm) == "string" and id.realm or nil }
+    end
+    add(Store.character or API.PlayerIdentity())
+    local db = Store.db()
+    for _, c in ipairs(db and db.characters or {}) do add(c) end
+    for _, s in ipairs(samples or {}) do add(type(s) == "table" and s.by) end
+    return out
+end
+
+-- The substitutions for a list of identities, longest first (a full name before its parts).
+local function substitutions(ids)
+    local subs, seen = {}, {}
+    local function sub(text, repl, kind)
+        if type(text) ~= "string" or #text < 2 or seen[text] then return end
+        seen[text] = true
+        subs[#subs + 1] = { namePattern(text), repl, kind, #text }
+    end
+    for _, id in ipairs(ids) do
+        sub(id.full, "<player>", "player-name")
+        for part in id.full:gmatch("%S+") do sub(part, "<player>", "player-name") end   -- first name, surname
+        if id.realm then
+            sub(id.realm, "<realm>", "realm-name")
+            sub((id.realm:gsub("[%s%-']", "")), "<realm>", "realm-name")
+        end
+    end
+    table.sort(subs, function(a, b) if a[4] ~= b[4] then return a[4] > b[4] end return a[1] < b[1] end)
+    return subs
+end
+
 -- Replaces the player's own character and realm names in every string value and
 -- string key (a key that collides gets "#2", "#3"...). Returns the list of kinds.
-function Report.Redact(r, name, realm)
-    local subs = {}
-    if type(name) == "string" and #name >= 2 then subs[#subs + 1] = { escapePattern(name), "<player>", "player-name" } end
-    if type(realm) == "string" and #realm >= 2 then
-        subs[#subs + 1] = { escapePattern(realm), "<realm>", "realm-name" }
-        local squashed = realm:gsub("[%s%-']", "")
-        if squashed ~= realm and #squashed >= 2 then subs[#subs + 1] = { escapePattern(squashed), "<realm>", "realm-name" } end
+-- `ids` is a list of identities ({ full, realm }); Redact(r, name, realm) still reads as one.
+function Report.Redact(r, ids, realm)
+    if type(ids) == "string" or ids == nil then
+        ids = type(ids) == "string" and { { full = ids, realm = type(realm) == "string" and realm or nil } }
+            or (type(realm) == "string" and { { full = "", realm = realm } }) or {}
     end
+    local subs = substitutions(ids)
     local used = {}
     local function fix(s)
         for _, sub in ipairs(subs) do
@@ -364,12 +431,14 @@ end
 function Report.Fit(r)
     r.privacy = r.privacy or {}
     r.privacy.localsIncluded = anyLocals(r.occurrences)
+    r.privacy.characterUnknown = unknownCharacters(r.occurrences)
     local out, cut = encode(r)
     if not cut and #out <= Report.MAX_BYTES then return out, r end
     r.privacy.trimmed = r.privacy.trimmed or {}
     for _, step in ipairs(Report.TRIM_STEPS) do
         if step[2](r) ~= false then r.privacy.trimmed[#r.privacy.trimmed + 1] = step[1] end
         r.privacy.localsIncluded = anyLocals(r.occurrences)
+        r.privacy.characterUnknown = unknownCharacters(r.occurrences)
         out, cut = encode(r)
         if not cut and #out <= Report.MAX_BYTES then return out, r end
     end
@@ -556,6 +625,12 @@ function Report.Markdown(r)
     for _, red in ipairs(r.privacy and r.privacy.redactions or {}) do
         nots[#nots + 1] = (red == "player-name" and "your character name" or "your realm name") .. " replaced"
     end
+    -- said where the replacing is said, so the reader doesn't take it as complete (#42)
+    local unknown = r.privacy and r.privacy.characterUnknown
+    if type(unknown) == "number" and unknown > 0 then
+        nots[#nots + 1] = format("%d occurrence%s older than Bugsy's note of the character: a name of one of "
+            .. "your characters not played since may remain", unknown, unknown == 1 and "" or "s")
+    end
     if #nots > 0 then
         add("### Not included")
         add("- " .. concat(nots, " · "))
@@ -634,11 +709,25 @@ function Report.Short(r)
     return text
 end
 
+-- A problem's text with the account's own names replaced, as a report would (#49: Copy
+-- details). Returns the text, the kinds replaced, and how many of the problem's samples
+-- were captured before Bugsy noted the character.
+function Report.RedactText(text, p)
+    local samples = {}
+    for _, s in ipairs(p and p.first or {}) do samples[#samples + 1] = s end
+    for _, s in ipairs(p and p.last or {}) do samples[#samples + 1] = s end
+    local box = { text = text }
+    local kinds = Report.Redact(box, Report.Identities(samples))
+    local unknown = 0
+    for _, s in ipairs(samples) do if type(s.by) ~= "table" then unknown = unknown + 1 end end
+    return box.text, kinds, unknown
+end
+
 -- The texts the report window offers: redacted, fitted. Returns markdown, json, and the
 -- fitted report both were made from (its privacy is what they share, #43); or nil, reason.
 function Report.Render(r)
-    local name, realm = API.PlayerName()
-    Report.Redact(r, name, realm)
+    -- every character of the account, and the samples' own (#42); a manual report: the account's
+    Report.Redact(r, identitiesOf[r] or Report.Identities())
     local json, fitted = Report.Fit(r)
     if not json then return nil, fitted end
     return Report.Markdown(fitted), json, fitted

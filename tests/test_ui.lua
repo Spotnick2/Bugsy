@@ -388,4 +388,58 @@ check(chatHas("/bugsy look"), "and the look")
 
 local recorded = Kit.checkMethods({})
 check(recorded >= 60, "the exercise reached the window (" .. recorded .. " recorded)")
+
+-- Copy details' sharing boundary (#49): the box shows the evidence as stored, for looking at
+-- here; Copy details selects a copy with the account's own names replaced, and says so,
+-- whether it has locals, and what may remain. A synthetic character, a name in the message
+-- and in the locals.
+WoW.reset()
+WoW.playerName, WoW.surname, WoW.realm = "Vexa", "Thornby", "Realm Nine"
+local ns3 = loadAddon()
+UI, Store = ns3.UI, ns3.Store
+check(ns3.Bugsy.SetSetting("locals", true), "locals on")
+WoW.locals = 'owner = "Vexa Thornby"\nhome = "Realm Nine"'
+WoW.stack = stackAt("TestAddon", "Core.lua", 12)
+WoW.raise("Interface/AddOns/TestAddon/Core.lua:12: Vexa Thornby's bag on Realm Nine is nil")
+drain()
+UI.Toggle()
+local f3 = UI.frame()
+local d3 = f3.detail
+local vexaId = Store.List("all", true)[1].id
+UI.state.selected = vexaId
+UI.state.open.tech = true
+UI.Refresh()
+check(d3.tech.edit._text:find("Vexa Thornby's bag on Realm Nine", 1, true), "the box shows the error as stored")
+check(d3.tech.edit._text:find('owner = "Vexa Thornby"', 1, true), "its locals too")
+eq(d3.copyHint:GetText(), UI.TEXT.asStored, "and says the names aren't replaced there")
+check(d3.copyHint:IsShown(), "the note is shown with the details")
+UI.CopyDetails()
+local copied = d3.tech.edit._text
+check(d3.tech.edit._highlighted, "Copy details selects")
+for _, w in ipairs({ "Vexa", "Thornby", "Realm Nine", "RealmNine" }) do
+    check(not copied:find(w, 1, true), "the selected copy has no '" .. w .. "'")
+end
+check(copied:find("<player>'s bag on <realm> is nil", 1, true), "the message's names replaced")
+check(copied:find('owner = "<player>"', 1, true), "and the locals'")
+local hint = d3.copyHint:GetText()
+check(hint:find("names replaced", 1, true), "the hint says the names are replaced")
+check(hint:find("It includes local variables.", 1, true), "and that it includes locals")
+check(hint:find("Ctrl+C", 1, true), "and to press Ctrl+C")
+check(not hint:find(UI.TEXT.characterUnknown, 1, true), "every sample's character known: no 'may remain'")
+UI.Refresh()
+eq(d3.tech.edit._text, copied, "a refresh keeps the copy in the box while copying")
+fire(d3.sections.tech.header)                  -- closed: back to the evidence as stored
+fire(d3.sections.tech.header)
+check(d3.tech.edit._text:find("Vexa Thornby", 1, true), "closing and opening again shows it as stored")
+eq(d3.copyHint:GetText(), UI.TEXT.asStored, "with its note")
+-- An older sample (its character not noted): the copy says what may remain.
+Store.Get(vexaId).first[1].by = nil
+UI.CopyDetails()
+check(d3.copyHint:GetText():find(UI.TEXT.characterUnknown, 1, true), "an older sample: the hint says a name may remain")
+-- Without locals, the hint doesn't claim any.
+Store.Get(vexaId).first[1].locals = { unavailable = true, reason = "off" }
+UI.CopyDetails()
+check(not d3.copyHint:GetText():find("local variables", 1, true), "no locals: not said")
+
+check(Kit.checkMethods({}) > 0, "the copy flow's calls are methods of the real widgets")
 done("test_ui")

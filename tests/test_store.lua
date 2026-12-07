@@ -244,4 +244,32 @@ end
 eq(countOf("capped 1"), 2, "an existing problem still counts past the cap")
 eq(S4.db().stats.newCapped, 3, "and the repeat is not counted as capped")
 
+-- The account's characters (#42): local bookkeeping, bounded, repaired from disk.
+S4.NoteCharacter({ full = "Alia Brightwood", realm = "" })
+eq(S4.character.full, "Alia Brightwood", "the character playing now")
+eq(S4.character.realm, nil, "an empty realm (hidden since the hotfix) is no realm")
+local before = #S4.db().characters
+S4.NoteCharacter({ full = "Alia Brightwood" })
+eq(#S4.db().characters, before, "seen again: not listed twice")
+S4.NoteCharacter(nil); S4.NoteCharacter({ full = 42 }); S4.NoteCharacter({ full = "" })
+eq(S4.character.full, "Alia Brightwood", "junk identities are ignored")
+for i = 1, S4.MAX_CHARACTERS + 5 do WoW.clock = WoW.clock + 1; S4.NoteCharacter({ full = "Alt " .. i }) end
+eq(#S4.db().characters, S4.MAX_CHARACTERS, "the list is bounded")
+local names = {}
+for _, c in ipairs(S4.db().characters) do names[c.full] = true end
+check(names["Alt " .. (S4.MAX_CHARACTERS + 5)] and not names["Alt 1"], "the least recently seen leave first")
+S4.MAX_NEW_PER_SESSION = math.huge
+S4.record({ kind = "error", tier = "full", message = "stamped", stack = plain, at = WoW.clock })
+local stamped
+for _, p in ipairs(S4.List("all", true)) do if p.title == "stamped" then stamped = p end end
+eq(stamped.first[1].by.full, "Alt " .. (S4.MAX_CHARACTERS + 5), "a sample is stamped with the character playing")
+local junk = S4.db()
+junk.characters = { { full = "Ok Name", realm = "R" }, { full = string.rep("x", 65) }, "nope", { realm = "R" } }
+stamped.first[1].by = { full = { "not a string" } }
+local repaired = S4.adopt(junk)
+eq(#repaired.characters, 1, "junk characters dropped on load")
+local again
+for _, p in pairs(repaired.problems) do if p.title == "stamped" then again = p end end
+eq(again.first[1].by, nil, "a damaged 'by' is dropped: the sample's character unknown")
+
 done("test_store")
