@@ -78,6 +78,8 @@ occurrences       [ {                                 -- the first 2 and the las
                     inCombat, instanceType, taintLog,  -- at capture; markers on a backfill
                     message, stack, locals,           -- string | cut | marker
                     exactSignature,
+                    characterUnknown (true | absent),  -- #42: saved before Bugsy noted the
+                                                       -- character; who it was is never exported
                     event = { name, addon, func } | nil,          -- ADDON_ACTION_* / LUA_WARNING
                     handled = { reporter, operation } | nil,      -- library CaptureHandledError
                     versions = { [addon] = version },             -- the involved addons, at drain
@@ -109,6 +111,8 @@ explanations      [ { id, rev, builds = { min, max }, confidence, summary, inves
 privacy           { redactions = [ "player-name", "realm-name" ],
                     localsIncluded,   -- #43: an occurrence of this report, as fitted, holds locals;
                                       -- the setting is capture.localsEnabled, at preparation time
+                    characterUnknown,   -- #42: occurrences with characterUnknown, absent if none:
+                                        -- a name of a character not played since may remain
                     trimmed = [ "<step>" ],          -- what was dropped to fit 64 KB
                     note }
 ```

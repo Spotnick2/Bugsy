@@ -24,6 +24,13 @@ UI.HEADER, UI.FOOTER = 48, 30
 UI.ROW_H = 46
 UI.NAME = "BugsyFrame"
 
+-- The sharing boundary of Technical details (#49): the box shows what is stored, Copy details
+-- what may be shared.
+UI.TEXT = {
+    asStored = L["As stored on this computer: your names aren't replaced here. Copy details (under ...) gives a copy with them replaced."],
+    characterUnknown = L["Some of it was caught before Bugsy noted which character: if one of your characters you haven't played since caught it, that name may remain."],
+}
+
 local state = {
     view = "problems", tab = "session", scope = "all", query = "", showMuted = false,
     selected = nil, open = { activity = true, tech = false, occurrences = false },
@@ -457,7 +464,12 @@ local function buildProblems(f, body)
     d.activityText = W.Text(d.sections.activity.body, "GameFontHighlightSmall", "text")
     d.activityText:SetPoint("TOPLEFT", 10, -2)
     d.activityText:SetPoint("RIGHT", -10, 0)
-    d.sections.tech = W.Section(d, L["Technical details"], function(open) state.open.tech = open; layoutDetail() end)
+    d.sections.tech = W.Section(d, L["Technical details"], function(open)
+        state.open.tech = open
+        -- closing it leaves the copy: opened again, it shows the evidence as stored (#49)
+        if not open and state.copyHintFor then state.copyHintFor = nil; UI.Refresh() return end
+        layoutDetail()
+    end)
     d.tech = W.ReadOnly(d.sections.tech.body)
     d.tech:SetPoint("TOPLEFT")
     d.tech:SetPoint("TOPRIGHT")
@@ -740,8 +752,18 @@ local function refreshDetail(f, p)
     else
         d.sections.activity:Hide()
     end
-    d.tech:setFixed(UI.escape(UI.Details(p)))
-    d.copyHint:SetShown(state.copyHintFor == p.id)
+    -- #49: the box shows the evidence as stored, for looking at here; Copy details puts the
+    -- copy in it instead, with the account's own names replaced, and the hint says which
+    local copying = state.copyHintFor == p.id
+    if copying then
+        local text, hint = UI.DetailsToCopy(p)
+        d.tech:setFixed(UI.escape(text))
+        d.copyHint:SetText(hint)
+    else
+        d.tech:setFixed(UI.escape(UI.Details(p)))
+        d.copyHint:SetText(UI.TEXT.asStored)
+    end
+    d.copyHint:SetShown(copying or state.open.tech == true)
     d.sections.tech:setOpen(state.open.tech)
     local samples = {}
     for _, s in ipairs(p.first) do samples[#samples + 1] = s end
@@ -847,16 +869,32 @@ function UI.Refresh()
     refreshFooter()
 end
 
--- Opens the technical details, selected for Ctrl+C.
+-- The technical details as Copy details offers them (#49): the account's own character and
+-- realm names replaced, as a report does. Returns the text and the hint that says what it is.
+function UI.DetailsToCopy(p)
+    local text, _, unknown = ns.Report.RedactText(UI.Details(p), p)
+    -- the realm only where the game still gives it (Codex, #64)
+    local hint = { L["Selected, with your character names replaced, and their realm where the game still tells it (a realm name can remain)."] }
+    local locals
+    for _, list in ipairs({ p.first, p.last }) do
+        for _, s in ipairs(list) do
+            if type(s.locals) == "string" or (type(s.locals) == "table" and s.locals.text) then locals = true end
+        end
+    end
+    if locals then hint[#hint + 1] = L["It includes local variables."] end
+    if unknown > 0 then hint[#hint + 1] = UI.TEXT.characterUnknown end
+    hint[#hint + 1] = L["Other players' names can remain: look before you paste. Press Ctrl+C to copy."]
+    return text, table.concat(hint, " ")
+end
+
+-- Opens the technical details with their copy in the box, selected for Ctrl+C.
 function UI.CopyDetails()
     local f = frame
     if not (f and state.selected) then return end
     state.open.tech = true
     state.copyHintFor = state.selected
     f.detail.sections.tech:setOpen(true)
-    f.detail.copyHint:SetText(L["Selected: press Ctrl+C to copy."])
-    f.detail.copyHint:Show()
-    layoutDetail()
+    UI.Refresh()
     f.detail.tech:selectAll()
 end
 

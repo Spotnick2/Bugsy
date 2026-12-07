@@ -319,6 +319,100 @@ eq(Report.LocalsNotIncluded({ problem = { kind = "error" }, occurrences = {
     { locals = { unavailable = true, reason = "off" } }, { locals = "a = 1" }, { locals = { unavailable = true, reason = "off" } } } }),
     "locals (in the JSON version only)", "locals only between the first and latest: the Markdown says where")
 
+-- The player's own names, across the account's characters (#42). BugsyDB is account-wide:
+-- an error caught on Alia (Realm One) and prepared on Borin (Realm Two) must lose Alia's
+-- names too. Forever characters have surnames, split into UnitName's 2nd return.
+local function loginAs(first, surname, realm)
+    WoW.playerName, WoW.surname, WoW.realm = first, surname, realm
+    WoW.fire("PLAYER_LOGIN")
+end
+local function absent(text, words, what)
+    for _, w in ipairs(words) do check(not text:find(w, 1, true), what .. ": no '" .. w .. "'") end
+end
+local ALIA = { "Alia", "Brightwood", "Realm One", "RealmOne" }
+local BORIN = { "Borin", "Stonefist", "Realm Two", "RealmTwo" }
+
+eq(ns.API.PlayerIdentity and ns.API.PlayerIdentity().full, "Karuzo", "identity: the whole name")
+loginAs("Alia", "Brightwood", "Realm One")
+local aliaId = ns.API.PlayerIdentity()
+eq(aliaId.full, "Alia Brightwood", "identity: first name and surname, not the surname as a realm")
+eq(aliaId.realm, "Realm One", "identity: the realm when the client gives one")
+check(ns.Bugsy.SetSetting("locals", true), "locals on")
+-- one problem whose text names Alia, and one grouped problem caught on both characters
+WoW.locals = 'owner = "Alia Brightwood"\nhome = "RealmOne"'
+WoW.stack = stackAt("TestAddon", "Core.lua", 80)
+WoW.raise("Interface/AddOns/TestAddon/Core.lua:80: Alia Brightwood's bag on Realm One is nil")
+WoW.stack = stackAt("TestAddon", "Core.lua", 90)
+WoW.raise("Interface/AddOns/TestAddon/Core.lua:90: a shared bug")
+WoW.advance(0)
+WoW.clock = WoW.clock + 120
+loginAs("Borin", "Stonefist", "Realm Two")
+WoW.locals = 'owner = "Borin Stonefist"\nhome = "Realm Two"'
+WoW.raise("Interface/AddOns/TestAddon/Core.lua:90: a shared bug")
+WoW.advance(0)
+check(ns.Bugsy.SetSetting("locals", false), "locals off")
+
+local aliaP, mixedP = problemTitled("bag on Realm One"), problemTitled("a shared bug")
+eq(aliaP.first[1].by.full, "Alia Brightwood", "a sample keeps the character it was caught on (locally)")
+eq(#mixedP.first + #mixedP.last, 2, "the grouped problem has an occurrence from each character")
+eq(mixedP.first[2].by.full, "Borin Stonefist", "the second one Borin's")
+out, pj = rendered(aliaP)
+absent(out.markdown, ALIA, "Alia's error prepared on Borin, Markdown")
+absent(out.json, ALIA, "JSON")
+absent(out.short, ALIA, "short")
+check(out.markdown:find("<player>'s bag on <realm> is nil", 1, true), "replaced by <player> and <realm>")
+check(not out.json:find('"by"', 1, true), "who caught it is never exported")
+eq(pj.privacy.characterUnknown, nil, "every occurrence's character known: nothing to disclose")
+out, pj = rendered(mixedP)
+for _, words in ipairs({ ALIA, BORIN }) do
+    absent(out.markdown, words, "mixed, Markdown"); absent(out.json, words, "mixed, JSON"); absent(out.short, words, "mixed, short")
+end
+check(out.json:find('owner = \\"<player>\\"', 1, true), "each occurrence's own character replaced in its locals")
+
+-- Older history: a sample saved before the character was noted. Alia is in the account's
+-- list, so her names still go; a character never seen since can't be known, and is disclosed.
+local oldSample = mixedP.first[1]
+oldSample.by = nil
+oldSample.locals = 'owner = "Alia Brightwood"\nfriend = "Cyra Gone"'
+out, pj, nots = rendered(mixedP)
+absent(out.json, ALIA, "older sample, a listed character")
+eq(pj.privacy.characterUnknown, 1, "older sample: counted")
+eq(pj.occurrences[1].characterUnknown, true, "and marked on its occurrence")
+eq(out.characterUnknown, 1, "the review is told")
+check(nots and nots:find("1 occurrence older than Bugsy's note of the character: a name of one of your characters "
+    .. "not played since may remain", 1, true), "Not included says it may remain")
+check(out.json:find("Cyra Gone", 1, true), "(a name Bugsy never saw stays: hence the disclosure)")
+local _, _, oldUnknown = Report.RedactText("x", mixedP)
+eq(oldUnknown, 1, "Copy details counts it too")
+-- The minimal report keeps the first occurrence's title: its warning stays with it (Codex, #64).
+Report.MAX_BYTES = 100
+out, pj, nots = rendered(mixedP)
+Report.MAX_BYTES = realMax
+eq(pj.privacy.trimmed[1], "all evidence: report too large", "minimal, older history")
+eq(pj.privacy.characterUnknown, 1, "minimal: the warning survives with the title")
+eq(out.characterUnknown, 1, "minimal: the review and the Copy step are told")
+check(out.markdown:find("may remain", 1, true), "minimal: Not included says it")
+
+-- A hidden realm (Codex, #64): since the 2026-11-20 hotfix the client gives "", so a realm
+-- in older text can't be matched; the texts promise only what Bugsy can do.
+loginAs("Dara", "Fen", "")
+eq(ns.API.PlayerIdentity().realm, nil, "a hidden realm is no realm")
+WoW.stack = stackAt("TestAddon", "Core.lua", 95)
+WoW.raise("Interface/AddOns/TestAddon/Core.lua:95: Dara Fen of Old Realm lost a bag")
+WoW.advance(0)
+out, pj = rendered(problemTitled("lost a bag"))
+check(out.json:find("<player> of Old Realm", 1, true), "the name is replaced, the hidden realm stays")
+check(pj.privacy.note:find("their realm where the game still gives it", 1, true), "the report's note says so")
+check(not pj.privacy.note:find("character and realm names", 1, true), "and doesn't promise every realm")
+check(ns.ReportUI.TEXT.privacy:find("a realm name can remain", 1, true), "the review says a realm name can remain")
+
+-- Word boundaries: an alt's name doesn't eat code that contains it.
+local words = { text = "Hook's HookScript failed in hook; Zoé's bag; Kaleid Sumner and Sumnerville" }
+Report.Redact(words, { { full = "Hook Line" }, { full = "Zoé Ash" }, { full = "Kaleid Sumner" } })
+eq(words.text, "<player>'s HookScript failed in hook; <player>'s bag; <player> and Sumnerville",
+    "whole names only; a full name before its parts")
+check(#ns.Store.db().characters >= 3, "the account's list holds the characters seen")
+
 -- Wording: nothing may say a report was sent or submitted.
 for _, file in ipairs(tocFiles()) do
     local f = io.open(file, "rb"); local src = f:read("*a"); f:close()

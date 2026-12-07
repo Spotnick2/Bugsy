@@ -261,7 +261,8 @@ function M.Render(d)
     -- what the copied texts hold: the fitted report's privacy, not the one before trimming (#43)
     local privacy = fitted and fitted.privacy or {}
     local out = { version = d.version, destination = r.destination or { known = false },
-        localsIncluded = privacy.localsIncluded == true, redactions = r.privacy and r.privacy.redactions }
+        localsIncluded = privacy.localsIncluded == true, redactions = r.privacy and r.privacy.redactions,
+        characterUnknown = privacy.characterUnknown }   -- #42: older samples, their character unknown
     if not md then
         out.error = L["This report could not be built small enough to copy. Try the problem's technical details instead."]
     else

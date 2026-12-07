@@ -274,7 +274,10 @@ the **first 2** occurrences and the **last 3** in full (`sampledOut` counts the 
 and the player's notes if a report was prepared (each answer ≤ 1 KB). A later message-only or
 count record never replaces a full-stack sample.
 
-**SavedVariables** `BugsyDB = { format = 1, sourceId, session, problems, mutes, stats, settings }`.
+**SavedVariables** `BugsyDB = { format = 1, sourceId, session, problems, mutes, stats, settings,
+characters }`. `characters` (#42) is the account's characters Bugsy has seen played, `{ full, realm,
+seen }`, the 50 most recently seen; each sample's `by` is the one it was captured on. Both are local
+bookkeeping for redaction: a report never carries them.
 `sourceId` is random at creation (an opaque per-account id for the offline merge). `format` is the
 database's own version; `Report.lua` converts a problem into `bugsy.report/1`.
 
@@ -412,7 +415,10 @@ under "Possible explanation (not a diagnosis)". Initial rules, worded to their e
     where a pattern matches; collapsible **Recent activity** (only with breadcrumbs: never
     invented), **Technical details** (the full text, selectable), **Occurrences**. Actions:
     **Copy for a bug report** (primary), **Prepare report**, **Mute**, and "..." (Copy details,
-    Clear this problem).
+    Clear this problem). Technical details shows the evidence as stored, for looking at here, and
+    says so; **Copy details** puts a copy in the box with the account's own names replaced, as a
+    report does, and selects it, with a hint that says so, whether it holds locals, and when an
+    older sample's character is unknown (#49). Closing the section goes back to the stored text.
   - **Empty states**, distinct: none ("No problems detected this session", "Bugsy's keeping
     watch.", "Something still isn't working?" and Report a problem), no results (Clear search),
     only muted (Show muted), and **interrupted**, which comes first: an empty list never implies
@@ -499,14 +505,28 @@ the occurrences' own reasons (`not captured: the setting was off`). The encoder 
 
 Redaction (export only): the player's character and realm names are replaced by `<player>` and
 `<realm>` in every string value and string key (a key that collides after redaction gets a `#2`
-suffix), and listed in `privacy.redactions`.
+suffix), and listed in `privacy.redactions`. `BugsyDB` is account-wide, so "the player's" means
+every character of the account Bugsy knows (#42): the one playing now, the account's
+`characters`, and each sample's `by`. A name is the full name (`GetUnitName("player", false)`:
+first name and surname, which `UnitName` splits since 70374), each of its words, and the realm
+(when the client still gives one; `""` since the 2026-11-20 hotfix) with its squashed form,
+longest first. A name that starts or ends with an ASCII letter or digit matches whole words
+only there (an alt named Hook leaves `HookScript` alone). A sample saved before `by` existed
+has no known character: its occurrence says `characterUnknown`, `privacy.characterUnknown`
+counts them, and Not included, the review and the Copy step (beside the text, whatever the format:
+Copy for a bug report opens it directly) say a name of a character not played since may remain.
+The minimal report keeps the count it had at its last trim (the first occurrence's, where its
+title comes from). A realm the client hides can't be matched: the report's note, the review and
+Copy details promise the realm only where the game still gives it (Codex, #64).
 
 ## 10. Privacy and robustness
 
 - **Stored locally** (`BugsyDB`, on this computer only): what was captured, including error text,
   stacks and, when turned on, locals. These can contain names (the player's, other players'),
   messages and identifiers: Bugsy does not filter storage.
-- **Exported**: the same evidence, with the player's own character and realm names replaced.
+- **Exported**: the same evidence, with the player's own character and realm names replaced: those
+  of each of the account's characters Bugsy has seen played (#42). Copy details exports too,
+  and replaces them the same way (#49).
   Bugsy cannot remove other players' names, GUIDs or anything an author's addon put in an error,
   context or breadcrumb. The preview shows everything; the privacy note says so plainly.
 - Not collected at all: chat, guild, zone names, the account name.
