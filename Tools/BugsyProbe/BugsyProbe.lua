@@ -692,18 +692,22 @@ end
 -- the stack's first location, so a flood raised elsewhere would make a second problem per
 -- message instead of counting repeats of the seeded ones.
 local function dlRaise(text) error(text, 0) end
--- This run's seeded problems in Bugsy's store: how many, and their occurrences in all.
+-- This run's seeded problems in Bugsy's store: how many, their occurrences in all, and how
+-- many of those came through the count map. A repeat counted there is credited to
+-- `unconfirmedRepeats`, not `count` (Store.count), so the total holds both, as `received()`
+-- does (Codex, #67).
 local function dlTally(run)
     local db = G("BugsyDB")
     local problems = type(db) == "table" and type(db.problems) == "table" and db.problems or {}
-    local prefix, n, total = "BugsyProbe drainload r" .. run .. " ", 0, 0
+    local prefix, n, total, unconfirmed = "BugsyProbe drainload r" .. run .. " ", 0, 0, 0
     for _, p in pairs(problems) do
         if type(p) == "table" and type(p.title) == "string" and p.title:find(prefix, 1, true)
             and type(p.count) == "number" then
-            n, total = n + 1, total + p.count
+            local u = type(p.unconfirmedRepeats) == "number" and p.unconfirmedRepeats or 0
+            n, total, unconfirmed = n + 1, total + p.count + u, unconfirmed + u
         end
     end
-    return n, total
+    return n, total, unconfirmed
 end
 local function dlPending()
     local B = G("Bugsy")
@@ -719,7 +723,7 @@ local function dlSeed()
     end
     C_Timer.After(DL.seed * 0.1 + 2, function()
         local t = BugsyProbeDB.drainload
-        t.seedProblems, t.seedCount = dlTally(run)
+        t.seedProblems, t.seedCount, t.seedUnconfirmed = dlTally(run)
         t.seeded = true
     end)
     return true, ("%d different errors over %d s"):format(DL.seed, DL.seed * 0.1)
@@ -756,17 +760,18 @@ local function dlFlood()
         local okS, mode, lost, failures = pcall(B and B.Status or error)
         -- The flood counts only if its repeats landed on the seeded problems: no new
         -- problem, and their occurrences grew by what was raised (less what was lost).
-        local problems, count = dlTally(t.run)
+        local problems, count, unconfirmed = dlTally(t.run)
         local grew = count - (t.seedCount or 0)
+        local viaCounts = unconfirmed - (t.seedUnconfirmed or 0)
         t.flood = { raised = n, maxFrameMs = maxMs, frames = frames, framesToEmpty = settledAt,
             maxPending = maxPending, lost = okS and lost or nil, failures = okS and failures or nil,
             mode = okS and mode or nil, window = G("BugsyFrame") and G("BugsyFrame"):IsShown() or false,
             seedProblems = t.seedProblems, problemsAfter = problems, countGrew = grew,
-            absorbed = problems == t.seedProblems and grew == n }
+            viaCountMap = viaCounts, absorbed = problems == t.seedProblems and grew == n }
         say(("drainload: %d raised; longest frame %.1f ms over %d frames; most waiting %d; empty after %s frames; window open %s")
             :format(n, maxMs, frames, maxPending, tostring(settledAt), tostring(t.flood.window)))
-        say(("drainload: seeded problems %s -> %d; their occurrences grew by %d of %d raised; absorbed %s")
-            :format(tostring(t.seedProblems), problems, grew, n, tostring(t.flood.absorbed)))
+        say(("drainload: seeded problems %s -> %d; their occurrences grew by %d of %d raised (%d through the count map); absorbed %s")
+            :format(tostring(t.seedProblems), problems, grew, n, viaCounts, tostring(t.flood.absorbed)))
     end)
     return true, "scheduled"
 end
@@ -783,7 +788,7 @@ local function dlCopyErrors()
 end
 
 Probe:Steps("drainload", {
-    title = "Drain load with the window open (#46, #52)", rev = 2,
+    title = "Drain load with the window open (#46, #52)", rev = 3,
     { text = "Start from a fresh /reload. Press Run: 120 different errors over 12 s fill Bugsy's history.",
       run = dlSeed },
     { text = "Waiting for them (about 14 s).", wait = function()
