@@ -10,7 +10,9 @@ Conventions:
 - Times are Unix seconds (`time()`) from the player's clock. `uptime` is `GetTime()`.
 - A field Bugsy could not read is a **marker** instead of its value:
   `{ "restricted": true, "reason": "secret" | "inaccessible" }`,
-  `{ "unavailable": true, "reason": "<why>" }` (not captured: locals off, tier, provider), or
+  `{ "unavailable": true, "reason": "<why>" }` (not captured: locals off, tier, provider;
+  `"event"` for a warning or blocked action's locals, which it never has: older samples say
+  their tier), or
   `{ "unsupported": "<type>" }` (the message was not a string or number).
 - A cut string: `{ "text": "...", "truncated": true, "originalLength": 9123 }` (cut on a UTF-8
   boundary). An uncut string is a plain string.
@@ -51,7 +53,8 @@ capture           { mode ("native" | "collector" | "displaced" | "chained" | "fr
                                 elapsedMs, windowMs, thresholdMs,
                                 skipped,             -- errors not passed on (not a capture loss)
                                 timingUnavailable } | absent }
-                  -- the minimal report keeps capture = { mode, health, forward } as bounded scalars
+                  -- the minimal report keeps capture = { mode, localsEnabled, health, forward }
+                  -- as bounded scalars
 
 problem           { id, kind ("error" | "warning" | "blocked" | "forbidden" | "handled" | "manual"),
                     title, count, countIncomplete (bool: count is a lower bound),
@@ -103,7 +106,9 @@ player            { description, doing, happened, expected, noVisibleProblem, st
 explanations      [ { id, rev, builds = { min, max }, confidence, summary, investigate, ref,
                       evidence = [ "<text>" ], noise } ]                 -- NOT facts
 
-privacy           { redactions = [ "player-name", "realm-name" ], localsIncluded,
+privacy           { redactions = [ "player-name", "realm-name" ],
+                    localsIncluded,   -- #43: an occurrence of this report, as fitted, holds locals;
+                                      -- the setting is capture.localsEnabled, at preparation time
                     trimmed = [ "<step>" ],          -- what was dropped to fit 64 KB
                     note }
 ```
@@ -130,7 +135,7 @@ DESIGN §4 is the rule; in short:
 ```
 ## Bugsy report BGY-1a2b3c4d-9f00
 **GlassMail** · error · 14 times · first 2026-11-16 21:04, last 2026-11-17 18:22
-Client Forever 1.60.1 (70959), enUS · captured natively · locals off
+Client Forever 1.60.1 (70959), enUS · captured natively · locals setting off now
 
 ### What the player saw
 - Doing: ...
@@ -155,7 +160,7 @@ Captured with GlassMail 1.0.0, LibGlass-1.0 3
 - secret-touch r1 (high): ...
 
 ### Not included
-- locals (off) · 9 occurrences counted but not kept · your character and realm names replaced
+- locals (not captured: the setting was off) · 9 occurrences counted but not kept · your character and realm names replaced
 
 ### Capture limits
 - <each of capture.limits, one bullet per sentence>

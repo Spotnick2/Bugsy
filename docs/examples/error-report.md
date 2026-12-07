@@ -1,6 +1,6 @@
 ## Bugsy report BGY-70d98c58-3a57
 **TestAddon** · error · 1 time · first 2025-11-17 17:20 UTC, last 2025-11-17 17:20 UTC
-Client Forever 1.60.1 (70959), enUS · captured native · locals off
+Client Forever 1.60.1 (70959), enUS · captured native · locals setting off now
 
 ### What the player saw
 - Doing: Opening mail on <player>-<realm>
@@ -22,4 +22,4 @@ Captured with TestAddon 1.2.3
 - Installed when this report was prepared: TestAddon 1.2.3
 
 ### Not included
-- locals (off) · your character name replaced · your realm name replaced
+- locals (not captured: the setting was off) · your character name replaced · your realm name replaced

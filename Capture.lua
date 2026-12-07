@@ -275,7 +275,8 @@ local function body(kind, msg, event, entry)
     if tier == "full" and S.settings.locals and debuglocals and not event then
         rec.locals = diagnosticOf(debuglocals(level, true), Capture.LIMIT.locals)
     else
-        rec.locals = { unavailable = true, reason = S.settings.locals and tier or "off" }
+        -- an event (a warning, a blocked action) has no erroring frame: no locals of its own (#63)
+        rec.locals = { unavailable = true, reason = not S.settings.locals and "off" or (event and "event") or tier }
     end
     facts(rec)
     push(rec)

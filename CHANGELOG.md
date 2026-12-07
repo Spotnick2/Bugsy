@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Bug reports say truthfully whether they include local variables.** What a report says now
+  depends on what it actually holds, not on the setting today. Errors caught while locals were on
+  keep them, and the report no longer says they're "off". Errors caught while locals were off say
+  so, and so do warnings and blocked actions, which never have local variables. When a report is
+  too large and its locals are removed, nothing claims they're still there.
+
 ## v0.1.0
 
 The first release: Bugsy replaces your error collector and its viewer.

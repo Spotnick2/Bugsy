@@ -43,6 +43,19 @@ local function answer(s)
     return cutText(s, Report.ANSWER_MAX)
 end
 
+-- Locals are in an occurrence when they are text (a string or a cut string), not a marker.
+-- What the report says about locals follows these, never the setting (#43): the setting is
+-- the one at preparation time, and the evidence may be older, or trimmed away.
+local function hasLocals(o)
+    local l = type(o) == "table" and o.locals
+    return type(l) == "string" or (type(l) == "table" and l.text ~= nil)
+end
+
+local function anyLocals(occurrences)
+    for _, o in ipairs(occurrences or {}) do if hasLocals(o) then return true end end
+    return false
+end
+
 local function reportId()
     return "BGY-" .. Store.randomHex(8) .. "-" .. Store.randomHex(4)
 end
@@ -167,11 +180,7 @@ function Report.ForProblem(p, answers)
     end
     r.explanations = explanationsFor(p, newest)
     for _, e in ipairs(r.explanations) do if e.noise then r.problem.noise = true end end
-    for _, o in ipairs(occurrences) do
-        if type(o.locals) == "string" or (type(o.locals) == "table" and o.locals.text) then
-            r.privacy.localsIncluded = true
-        end
-    end
+    r.privacy.localsIncluded = anyLocals(occurrences)   -- Fit sets it again on what fits
     return r
 end
 
@@ -255,11 +264,15 @@ local function cutField(o, k, max)
     if t and #t > max then o[k] = Safe.cut(t, max) end
 end
 
--- Steps from DESIGN §9, applied in order while the JSON is too large.
+-- Steps from DESIGN §9, applied in order while the JSON is too large. A step that returns
+-- false changed nothing and isn't listed in privacy.trimmed.
 Report.TRIM_STEPS = {
-    { "locals", function(r) eachOccurrence(r, function(o)
-        if type(o.locals) ~= "table" or not o.locals.unavailable then
-            o.locals = { unavailable = true, reason = "trimmed" } end end) end },
+    -- only locals that are there: a marker (setting off, collector, restricted) keeps its reason (#43)
+    { "locals", function(r)
+        local removed = false
+        eachOccurrence(r, function(o)
+            if hasLocals(o) then o.locals = { unavailable = true, reason = "trimmed" }; removed = true end end)
+        return removed end },
     { "samples to first and last", function(r)
         local occ = r.occurrences
         if occ and #occ > 2 then r.occurrences = { occ[1], occ[#occ] } end end },
@@ -319,7 +332,9 @@ local function minimal(r)
     local cap = r.capture or {}
     local hp = type(cap.health) == "table" and type(cap.health.pause) == "table" and cap.health.pause or nil
     local fw = type(cap.forward) == "table" and cap.forward or nil
+    -- the setting too: the header names it, and a missing one would read as off (Codex, #63)
     local capture = { mode = s(cap.mode, 16) }
+    if type(cap.localsEnabled) == "boolean" then capture.localsEnabled = cap.localsEnabled end
     if hp then
         capture.health = { pause = { status = s(hp.status, 16), evidence = s(hp.evidence, 16), at = n(hp.at),
             session = n(hp.session), observedCalls = n(hp.observedCalls), deliveredAfter = n(hp.deliveredAfter),
@@ -338,20 +353,23 @@ local function minimal(r)
         problem = { kind = Context.capped(p.kind, 16), title = Context.capped(p.title, 200), count = n(p.count),
             firstSeen = n(p.firstSeen), lastSeen = n(p.lastSeen) },
         addons = addons,
-        privacy = { trimmed = { "all evidence: report too large" } },
+        privacy = { trimmed = { "all evidence: report too large" }, localsIncluded = false },
     }
 end
 
 -- JSON that fits Report.MAX_BYTES, trimming the structure (never the output).
 -- Returns json, report (the possibly trimmed table); or nil, reason.
+-- privacy.localsIncluded says what the fitted occurrences hold (#43); it is set before each
+-- encoding, so the size measured is the size of what is shared.
 function Report.Fit(r)
+    r.privacy = r.privacy or {}
+    r.privacy.localsIncluded = anyLocals(r.occurrences)
     local out, cut = encode(r)
     if not cut and #out <= Report.MAX_BYTES then return out, r end
-    r.privacy = r.privacy or {}
     r.privacy.trimmed = r.privacy.trimmed or {}
     for _, step in ipairs(Report.TRIM_STEPS) do
-        step[2](r)
-        r.privacy.trimmed[#r.privacy.trimmed + 1] = step[1]
+        if step[2](r) ~= false then r.privacy.trimmed[#r.privacy.trimmed + 1] = step[1] end
+        r.privacy.localsIncluded = anyLocals(r.occurrences)
         out, cut = encode(r)
         if not cut and #out <= Report.MAX_BYTES then return out, r end
     end
@@ -383,6 +401,42 @@ end
 -- A trailing newline (a stack's) would become an indented blank line (#31).
 local function indent(s) return "    " .. s:gsub("%s+$", ""):gsub("\n", "\n    ") end
 
+-- The occurrences the Markdown shows: the first and the latest.
+local function shownOccurrences(r)
+    local occ = r.occurrences or {}
+    if (r.problem and r.problem.kind) == "manual" or #occ == 0 then return {} end
+    return #occ == 1 and { occ[1] } or { occ[1], occ[#occ] }
+end
+
+-- Why an occurrence has no locals, as a reader can follow it; other reasons are said as stored.
+Report.LOCALS_WHY = {
+    off = "the setting was off",
+    event = "warnings and blocked actions have none",
+    top = "captured briefly under the rate limit",
+}
+
+-- The "Not included" entry for locals, from the occurrences in the report (#43); nil when
+-- the Markdown shows locals, or when "trimmed: locals" (or the minimal report) says it already.
+function Report.LocalsNotIncluded(r)
+    local occ = r.occurrences or {}
+    if anyLocals(occ) then
+        return not anyLocals(shownOccurrences(r)) and "locals (in the JSON version only)" or nil
+    end
+    local reasons, seen = {}, {}
+    for _, o in ipairs(occ) do
+        local l = o.locals
+        local why = type(l) == "table" and type(l.reason) == "string" and l.reason or "none"
+        if type(l) == "table" and l.restricted then why = "restricted" end
+        -- an event never has locals; samples saved before #63 give the tier ("full") as the reason
+        if why ~= "off" and why ~= "trimmed" and (o.entry == "event" or o.stackOrigin == "event") then why = "event" end
+        if why ~= "trimmed" and not seen[why] then
+            seen[why] = true
+            reasons[#reasons + 1] = Report.LOCALS_WHY[why] or why
+        end
+    end
+    return #reasons > 0 and ("locals (not captured: " .. concat(reasons, ", ") .. ")") or nil
+end
+
 function Report.Markdown(r)
     local L = {}
     local function add(s) L[#L + 1] = s end
@@ -399,9 +453,12 @@ function Report.Markdown(r)
             p.countIncomplete and "at least " or "", p.count or 0, (p.count == 1) and "" or "s",
             when(p.firstSeen), when(p.lastSeen)))
     end
-    add(format("Client Forever %s (%s), %s · captured %s · locals %s", tostring(c.version), tostring(c.build),
+    -- the setting as it is now; what the evidence holds is in each occurrence and Not included (#43).
+    -- Not known, it isn't said (Codex, #63).
+    local setting = r.capture and r.capture.localsEnabled
+    add(format("Client Forever %s (%s), %s · captured %s%s", tostring(c.version), tostring(c.build),
         tostring(c.locale), r.capture and r.capture.mode or "?",
-        (r.capture and r.capture.localsEnabled) and "on" or "off"))
+        type(setting) == "boolean" and (" · locals setting " .. (setting and "on" or "off") .. " now") or ""))
     -- rendered from the structured fields, so a minimal report shows them too
     local hp = r.capture and type(r.capture.health) == "table" and r.capture.health.pause
     if type(hp) == "table" then
@@ -446,7 +503,7 @@ function Report.Markdown(r)
             add(indent(fieldText(o.message)))
             add("")
             add(indent(fieldText(o.stack)))
-            if type(o.locals) == "string" or (type(o.locals) == "table" and o.locals.text) then
+            if hasLocals(o) then
                 add("")
                 add("Locals:")
                 add(indent(fieldText(o.locals)))
@@ -489,7 +546,8 @@ function Report.Markdown(r)
         add("")
     end
     local nots = {}
-    if not (r.capture and r.capture.localsEnabled) then nots[#nots + 1] = "locals (off)" end
+    local locals = Report.LocalsNotIncluded(r)
+    if locals then nots[#nots + 1] = locals end
     if p.sampledOut and p.sampledOut > 0 then nots[#nots + 1] = p.sampledOut .. " occurrences counted but not kept" end
     if p.unconfirmedRepeats and p.unconfirmedRepeats > 0 then
         nots[#nots + 1] = p.unconfirmedRepeats .. " more with the same message, stack not captured"
@@ -576,13 +634,14 @@ function Report.Short(r)
     return text
 end
 
--- The texts the report window offers: redacted, fitted. Returns markdown, json; or nil, reason.
+-- The texts the report window offers: redacted, fitted. Returns markdown, json, and the
+-- fitted report both were made from (its privacy is what they share, #43); or nil, reason.
 function Report.Render(r)
     local name, realm = API.PlayerName()
     Report.Redact(r, name, realm)
     local json, fitted = Report.Fit(r)
     if not json then return nil, fitted end
-    return Report.Markdown(fitted), json
+    return Report.Markdown(fitted), json, fitted
 end
 
 ns._test = ns._test or {}
