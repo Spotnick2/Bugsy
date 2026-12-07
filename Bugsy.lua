@@ -105,10 +105,13 @@ Capture.onHealth = function()
     API.After(0, flushNotices)
 end
 
+-- The notice can fail (its timer can throw, #66): that never stops the window's refresh.
+-- The notice stays pending, for the next change to try again.
 Store.OnChange(function(what, p)
     if what == "new" and not (p and p.muted) then
         pendingNew = pendingNew + 1
-        flushNotices()
+        local ok, err = pcall(flushNotices)
+        if not ok then Capture.fail(err) end
     end
     if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
 end)

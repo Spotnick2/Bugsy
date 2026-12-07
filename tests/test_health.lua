@@ -342,8 +342,34 @@ eq(count(S6, "raised with the window open"), 1, "a later poll records nothing tw
 timerDown = false
 C6.schedule()                       -- a timer armed again: the failure clears
 WoW.tick(0.6)
-eq(footer(), "Monitoring active", "the footer follows the health back to OK, without a store change")
+-- (the notice's own timer failures, counted, stay as internal failures)
+check(footer():find("^Monitoring active") and not footer():find("timer", 1, true),
+    "the footer follows the health, the timer line gone, without a store change: " .. footer())
+eq(footer(), ns6.Model.Health().text, "it shows the current health")
 timerDown = true
+
+-- A notice held by its 10-second throttle re-arms the timer, which throws (Codex on #66):
+-- the store listener still refreshes the open list. Its rendered rows, not the store.
+local function rowTitles()
+    local out = {}
+    for _, row in ipairs(f6.rows) do if row:IsShown() then out[#out + 1] = row.summary:GetText() end end
+    return table.concat(out, " / ")
+end
+timerDown = false
+WoW.raise("a first new problem")    -- recorded through a working timer: its notice is flushed now
+WoW.advance(0)
+eq(count(S6, "a first new problem"), 1, "recorded")
+check(rowTitles():find("a first new problem", 1, true), "and listed")
+timerDown = true
+local failuresBefore = C6.state.failures
+WoW.advance(1)                      -- within the notice's 10 seconds
+WoW.raise("a second new problem")
+WoW.tick(0.6)                       -- the open window's poll records it; its notice's timer throws
+eq(count(S6, "a second new problem"), 1, "the poll recorded it")
+check(rowTitles():find("a second new problem", 1, true), "the rendered list shows it: " .. rowTitles())
+check(C6.state.failures > failuresBefore, "the notice's failure is counted")
+WoW.tick(0.6)
+check(rowTitles():find("a second new problem", 1, true), "and still does at the next poll")
 
 -- Occurrences, not records (Codex P3 on #66): repeats in the count map and a record that
 -- stands for several are counted as what they hold.
