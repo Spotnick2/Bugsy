@@ -871,6 +871,18 @@ local function chStart()
         for _, m in ipairs({ "SetCursorPosition", "HighlightText", "SetText", "ClearFocus" }) do
             hooksecurefunc(box, m, function() if CH.log then chNote(m) end end)
         end
+        -- Rev 4: the player's Ctrl+C reaches the box only while it has the keyboard.
+        box:HookScript("OnKeyDown", function(self, key) if CH.onKey then CH.onKey(self, key) end end)
+    end
+    -- Ctrl+C in the copy (Codex, #67): when, whether the copy had the keyboard and the hint
+    -- said Selected, and the line a paste should start with.
+    CH.onKey = function(self, key)
+        local ctrl = G("IsControlKeyDown")
+        if key ~= "C" or not (ctrl and ctrl()) or t.copy.ctrlC then return end
+        local text = chText(self) or ""
+        t.copy.ctrlC = { at = ("%.2f"):format(GetTime() - CH.start), focused = focused(), hint = CH.hint,
+            firstLine = text:match("^[^\n]*") }
+        chNote("ctrl+c", ("focus=%s"):format(tostring(t.copy.ctrlC.focused)))
     end
     CH.tracker = CH.tracker or CreateFrame("Frame")
     CH.tracker:SetScript("OnUpdate", function()
@@ -926,14 +938,17 @@ Probe:Steps("drainload", {
 -- the flood. The Ctrl+C test comes before any click: a click elsewhere can take the
 -- keyboard from the copy, which drainload rev 3 couldn't tell apart (owner, #67).
 Probe:Steps("copyhold", {
-    title = "The copy stays selected while errors arrive (#52)", rev = 3,
+    title = "The copy stays selected while errors arrive (#52)", rev = 4,
     { text = "Open Bugsy (/bugsy), select any problem and click Copy for a bug report, so its Copy step shows. Then press Run here and don't touch anything for about 12 s: the probe clicks Bugsy's Select all itself at 2 s, then raises 10 test errors from 4 s to 9 s (Bugsy's chat line about them is expected).",
       run = chStart },
-    { text = "Waiting (about 12 s). Don't click or type anything.", wait = function()
+    { text = "Don't click anything. When the status below says NOW, press Ctrl+C (only Ctrl+C, no click first).", wait = function()
         local t = BugsyProbeDB.drainload
-        return t and t.copyDone, "running"
-    end, timeout = 40 },
-    { text = "Did you see the report's text highlighted in Bugsy while you waited (after the probe clicked Select all)?", ask = true },
+        local c = t and t.copy
+        if c and c.ctrlC then return true, "Ctrl+C seen" end
+        if not (t and t.copyDone) then return false, "errors arriving: don't touch anything" end
+        return false, "NOW: press Ctrl+C"
+    end, timeout = 60 },
+    { text = "Now click into the Note box below and press Ctrl+V. Did it paste the report's first line (## Bugsy report ...)? Answer with the pasted text left in the note.", ask = true },
     { text = "Reload to end the procedure.", reload = true },
 })
 

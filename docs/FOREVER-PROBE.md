@@ -203,6 +203,11 @@ Added after the Fable review (2026-11-17):
   change. At 10 s the copy still had the keyboard and the "Selected" hint, and the screenshot
   shows it highlighted (the owner saw it too). The keyboard left at 15.2 s, after the
   measurement, when the procedure moved on.
+- **To measure: `copyhold` rev 4** (#52, Codex on #67): the same run, then the player's own
+  Ctrl+C from the Copy step and a paste. The wait step says NOW once the errors are stored; a
+  hook on the copy's `OnKeyDown` records the moment of Ctrl+C, whether the copy had the keyboard
+  then, the hint, and the report's first line. Then the owner pastes into the step's note, so
+  the record holds what the clipboard gave.
 
 Limits of what can be measured:
 - A native handler cannot capture an error raised **before it was installed**. P5's
