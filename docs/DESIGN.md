@@ -212,11 +212,14 @@ so the setting (`hidePopups`, `/bugsy popups hide|show`) is read once a session,
 One `drainScheduled` flag. Scheduling: if the flag is false (or was set more than a second ago:
 a watchdog, since a timer that never fires must not stop capture for good), set it and call
 `C_Timer.After(0, Drain)`; if that call fails, clear the flag, count it and keep a
-`scheduleFailing` flag (cleared when a timer is armed again), which the status shows with what is
-waiting (#60). Work a failed timer left in memory doesn't wait for the next error:
-`Capture.recover`, called from outside the error path (the window opening, an addon's load,
-login), tries one timer and, if that fails too, drains right there under the same budget. One
-attempt a call, never a loop, and a record leaves the queue once, so nothing is processed twice. `Drain` clears the flag first, processes
+`scheduleFailing` flag (cleared when a timer is armed again), which the status shows with the
+occurrences waiting (`Capture.waiting`: a record's own count and each count entry's repeats, "at
+least" when one is a lower bound) (#60). Work a failed timer left in memory doesn't wait for the
+next error: `Capture.recover`, called from outside the error path (the window opening, an addon's
+load, login, and the open window's `OnUpdate` twice a second, which needs no timer), tries one
+timer and, if that fails too, drains right there under the same budget. One attempt a call, never
+a loop, and a record leaves the queue once, so nothing is processed twice. The open window also
+redraws its footer when the health changed without a store change. `Drain` clears the flag first, processes
 records under a budget (at most 50 records **or** 4 ms by `debugprofilestop`, each record's own work
 bounded by the byte caps), each under `pcall` (a failing record is dropped and counted), and
 reschedules itself while work remains. **Pending work** is the queue **and** the count map (§6):

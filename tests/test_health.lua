@@ -306,7 +306,7 @@ ns6.UI.Show()
 eq(count(S6, "a stuck error"), 1, "opening the window records it at once, the timer still down")
 eq((C6.pending()), 0, "nothing left waiting")
 eq(afterCalls, 1, "one drain timer attempt for that opening: no loop")
-check(ns6.Model.Health().text:find("the game's timer failed: new errors may wait until this window opens", 1, true),
+check(ns6.Model.Health().text:find("the game's timer failed: new errors wait until Bugsy's window is open", 1, true),
     "the status still says the timer is down")
 afterCalls = 0
 ns6.UI.Show(); ns6.UI.Show()
@@ -316,6 +316,56 @@ eq(count(S6, "a stuck error"), 1, "and nothing is recorded twice")
 WoW.raise("waiting at an addon's load")
 WoW.fire("ADDON_LOADED", "SomeAddon")
 eq(count(S6, "waiting at an addon's load"), 1, "the next addon's load records it")
+
+-- 3. The window is already open when the timer fails (Codex on #66): the open window sees it
+-- outside the error path, with no timer. Its rendered footer, not only the model.
+local f6 = ns6.UI.frame()
+check(f6:IsShown(), "the window stays open")
+WoW.tick(1)
+local footer = function() return f6.statusText:GetText() end
+local idleCalls = afterCalls
+WoW.tick(0.6); WoW.tick(0.6)
+eq(afterCalls, idleCalls, "nothing waiting: the open window doesn't touch the timer")
+WoW.raise("raised with the window open")
+eq(count(S6, "raised with the window open"), 0, "the error waits: the timer failed")
+WoW.tick(0.2)
+eq(count(S6, "raised with the window open"), 0, "between polls, nothing yet (throttled)")
+WoW.tick(0.4)
+eq(count(S6, "raised with the window open"), 1, "the open window records it at its next poll, once")
+eq((C6.pending()), 0, "nothing left waiting")
+check(footer():find("the game's timer failed: new errors wait until Bugsy's window is open", 1, true),
+    "the rendered footer says the timer failed: " .. tostring(footer()))
+check(not footer():find("^Monitoring active$"), "never a plain 'Monitoring active'")
+WoW.tick(0.6)
+eq(count(S6, "raised with the window open"), 1, "a later poll records nothing twice")
+-- the footer is redrawn when only the health changed (nothing reached the store)
+timerDown = false
+C6.schedule()                       -- a timer armed again: the failure clears
+WoW.tick(0.6)
+eq(footer(), "Monitoring active", "the footer follows the health back to OK, without a store change")
+timerDown = true
+
+-- Occurrences, not records (Codex P3 on #66): repeats in the count map and a record that
+-- stands for several are counted as what they hold.
+ns6.UI.Toggle()                     -- closed: nothing drains while we look
+WoW.advance(5)
+for _ = 1, 80 do WoW.raise("a repeated error") end   -- past the 55 full and top tokens, under BURST_LIMIT
+local queued, keys = C6.pending()
+local n6, lower6 = C6.waiting()
+eq(n6, 80, "80 occurrences waiting")
+check(queued + keys < 80, "though fewer records and count keys (" .. (queued + keys) .. ")")
+eq(lower6, false, "all exact")
+local Q = C6.state
+Q.tail = Q.tail + 1
+Q.queue[Q.tail] = { kind = "error", message = "a collector delta", count = 3, countIncomplete = true }
+local n7, lower7 = C6.waiting()
+eq(n7, 83, "a record that stands for three counts three")
+eq(lower7, true, "a lower bound says so")
+check(ns6.Model.Health().text:find("at least 83 errors waiting", 1, true), "the status says 'at least'")
+local limit33
+for _, l in ipairs(C6.limits()) do if l:find("(at least 83 now)", 1, true) then limit33 = true end end
+check(limit33, "and so do the status lines")
+Q.queue[Q.tail] = nil; Q.tail = Q.tail - 1
 C_Timer.After = realAfter
 
 done("test_health")

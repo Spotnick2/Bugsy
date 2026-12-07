@@ -117,6 +117,21 @@ function Capture.pending()
     return S.tail - S.head + 1, S.countKeys
 end
 
+-- The occurrences waiting in memory (#60): a record can stand for several (a collector's
+-- delta), and a count entry for every repeat of its key. lowerBound: some are "at least".
+-- Bounded: QUEUE_MAX records and COUNT_KEYS entries.
+function Capture.waiting()
+    local n, lowerBound = 0, false
+    for i = S.head, S.tail do
+        local rec = S.queue[i]
+        local c = rec and rec.count
+        n = n + ((type(c) == "number" and c >= 1) and c or 1)
+        if rec and rec.countIncomplete then lowerBound = true end
+    end
+    for _, e in next, S.counts do n = n + ((type(e.n) == "number" and e.n >= 1) and e.n or 1) end
+    return n, lowerBound
+end
+
 local function push(rec)
     if S.tail - S.head + 1 >= Capture.QUEUE_MAX then
         S.stats.queueDropped = S.stats.queueDropped + 1
@@ -843,9 +858,9 @@ function Capture.limits()
     end
     -- #60: the game's timer failed
     if S.scheduleFailing then
-        local queued, counts = Capture.pending()
-        out[#out + 1] = ("The game's timer failed, so caught errors wait in memory (%d now) until Bugsy can record "
-            .. "them: opening Bugsy's window records them."):format(queued + counts)
+        local n, lowerBound = Capture.waiting()
+        out[#out + 1] = ("The game's timer failed, so caught errors wait in memory (%s%d now) until Bugsy can record "
+            .. "them: its window records them when it opens and while it's open."):format(lowerBound and "at least " or "", n)
     end
     return out
 end

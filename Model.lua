@@ -167,9 +167,10 @@ function M.Health()
     if S.forward and S.forward.suspended then notes[#notes + 1] = L["passing errors on is suspended"] end
     -- #60: the game's timer failed; what it left is recorded when the window opens
     if S.scheduleFailing then
-        local queued, counts = ns.Capture.pending()
-        notes[#notes + 1] = queued + counts > 0 and (L["%d errors waiting: the game's timer failed"]):format(queued + counts)
-            or L["the game's timer failed: new errors may wait until this window opens"]
+        local n, lowerBound = ns.Capture.waiting()
+        notes[#notes + 1] = n == 0 and L["the game's timer failed: new errors wait until Bugsy's window is open"]
+            or (lowerBound and (L["at least %d errors waiting: the game's timer failed"]):format(n)
+                or (L["%d errors waiting: the game's timer failed"]):format(n))
     end
     if #notes > 0 then
         return { level = "warn", text = L["Monitoring active, with limits: "] .. table.concat(notes, ", "), lines = lines }

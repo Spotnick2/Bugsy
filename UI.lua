@@ -23,6 +23,8 @@ UI.DEFAULT_W, UI.DEFAULT_H = 900, 560
 UI.HEADER, UI.FOOTER = 48, 30
 UI.ROW_H = 46
 UI.NAME = "BugsyFrame"
+-- #60: how often the open window looks at the capture's health, outside the error path
+UI.HEALTH_POLL = 0.5
 
 -- The sharing boundary of Technical details (#49): the box shows what is stored, Copy details
 -- what may be shared.
@@ -539,6 +541,19 @@ local function buildWindow()
         if self:IsShown() and layoutDetail then layoutDetail() end
     end)
     f:SetScript("OnShow", function() UI.Refresh() end)
+    -- While the window is open, a failed timer can't leave an error waiting unseen (#60):
+    -- twice a second, what's waiting is recorded (Capture.recover: one timer attempt, else a
+    -- bounded drain, whose store change refreshes the window), and the footer is redrawn when
+    -- the health it shows has changed. No timer involved, so it works with the timer down.
+    local polled = 0
+    f:SetScript("OnUpdate", function(_, elapsed)
+        polled = polled + (type(elapsed) == "number" and elapsed or 0)
+        if polled < UI.HEALTH_POLL then return end
+        polled = 0
+        pcall(Capture.recover)
+        local ok, h = pcall(M.Health)
+        if ok and h and (h.level .. "|" .. h.text) ~= state.shownHealth then refreshFooter() end
+    end)
     f:SetScript("OnHide", function() W.CloseMenu(); state.statusOpen = false; state.confirmClear = false end)
     f.look = Theme.Effective()
     building = nil
@@ -831,6 +846,7 @@ function refreshFooter()
     local f = frame
     if not f then return end
     local h = M.Health()
+    state.shownHealth = h.level .. "|" .. h.text
     local C = Theme.C
     local c = h.level == "ok" and C.ok or (h.level == "warn" and C.warn or C.bad)
     f.dot:SetVertexColor(c[1], c[2], c[3])
