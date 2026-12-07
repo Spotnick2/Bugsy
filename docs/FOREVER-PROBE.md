@@ -162,7 +162,11 @@ Added after the Fable review (2026-11-17):
   and the standalone collector loading before `!Bugsy`. A non-English client is not measurable
   here; the design no longer depends on the collector's localised text.
 - **Assumption made explicit**: a scheduled `C_Timer.After(0)` fires. Bugsy re-arms a flag older
-  than a second anyway (watchdog), so a lost timer delays the drain, never stops it.
+  than a second anyway (watchdog), so a lost timer delays the drain, never stops it. A timer
+  call that fails is not measured either (#60): its handling (the status line, the drain when the
+  window opens) is covered by `test_health` only.
+- **Not measured**: the collector's `EventRegistry` registration failing (#61). The retry and its
+  status are covered by `test_collector` only.
 
 Limits of what can be measured:
 - A native handler cannot capture an error raised **before it was installed**. P5's

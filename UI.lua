@@ -909,6 +909,7 @@ end
 
 local function ensure()
     pcall(Capture.check, "window")
+    pcall(Capture.recover)      -- #60: what a failed timer left in memory, recorded now
     if not frame then UI.Build() end
 end
 

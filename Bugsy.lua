@@ -140,11 +140,12 @@ boot:SetScript("OnEvent", function(_, event, name)
             -- Blizzard's warning window, should it load after Bugsy.
             if name == "Blizzard_ScriptErrorsFrame" and Capture.state.hidePopups then pcall(Capture.SuppressPopups) end
             Capture.check(name)
+            pcall(Capture.recover)   -- #60: a failed timer's leftovers, at the next addon's load
         end
     elseif event == "PLAYER_LOGIN" then
         pcall(function() Store.NoteCharacter(ns.API.PlayerIdentity()) end)
         Capture.check("PLAYER_LOGIN")
-        Capture.schedule()
+        pcall(Capture.recover)       -- a timer for what's waiting; drained here if none can be armed (#60)
         -- The window's look, after capture is settled; never on the capture path, and a
         -- failure here leaves the Forever look (Theme reads nil as Forever).
         if ns.Theme then pcall(ns.Theme.Decide) end

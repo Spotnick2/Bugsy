@@ -55,6 +55,7 @@ local S = {
     water = setmetatable({}, { __mode = "k" }),
     settings = { locals = false },
     stats = { suppressed = {}, queueDropped = 0, drainFailed = 0, scheduleFailed = 0, countDropped = 0,
+        subscribeFailed = 0,      -- #61: the collector's callback couldn't be registered
         passSuppressed = 0, passReturned = 0, forwardFailed = 0, nativeInCollector = 0, deliveries = 0 },
     burst = { t = nil, n = 0 },     -- eligible deliveries in the current same-timestamp bucket
     health = { pause = nil },       -- the pause observation (#14), never a reason to refuse a call
@@ -136,7 +137,22 @@ function Capture.schedule()
     if not ok or not scheduled then
         S.scheduled = false
         S.stats.scheduleFailed = S.stats.scheduleFailed + 1
+        S.scheduleFailing = true      -- #60: said in the status until a timer is armed again
+    else
+        S.scheduleFailing = false
     end
+end
+
+-- Work left in memory when the timer failed must not wait for the next error (#60). From
+-- outside the error path only (the window opening, an addon's load, login): unless a timer
+-- is armed, try one; if that fails too, drain here, bounded as every drain. One attempt a
+-- call, never a loop; a record is taken off the queue once, so nothing is processed twice.
+function Capture.recover()
+    local queued, counts = Capture.pending()
+    if queued + counts == 0 or not Capture.sink then return end
+    if S.scheduled and API.Uptime() - (S.scheduledAt or 0) <= 1 then return end
+    Capture.schedule()
+    if not S.scheduled then Capture.drain() end
 end
 
 -- The sink (Store) gets each record, then each count entry once the queue is empty.
@@ -606,12 +622,22 @@ end
 
 -- The switch: one routine, no yield. Register the live callback, then reconcile
 -- the database through the shared watermark. Our event frame stays registered.
+-- Collector mode only once the live callback is registered (#61): a registration that
+-- raises leaves the mode as it was, is counted and kept for the status, and the next
+-- check tries again. Returns true when Bugsy reads from the collector.
 function Capture.useCollector(bg)
-    S.mode = "collector"
     if not S.subscribed then
-        rawget(_G, "EventRegistry"):RegisterCallback(Capture.COLLECTOR.event, onCollected, Capture)
+        local reg = rawget(_G, "EventRegistry")
+        local ok, err = pcall(reg.RegisterCallback, reg, Capture.COLLECTOR.event, onCollected, Capture)
+        if not ok then
+            S.stats.subscribeFailed = S.stats.subscribeFailed + 1
+            S.subscribeFailedAt = API.Now()
+            fail(err)
+            return false
+        end
         S.subscribed = true
     end
+    S.mode = "collector"
     local ok, db = pcall(bg.GetDB, bg)
     if ok and type(db) == "table" and Safe.readable(db) then
         for i = 1, #db do
@@ -619,6 +645,7 @@ function Capture.useCollector(bg)
             if not okR then fail(err) end
         end
     end
+    return true
 end
 
 -- Install and watch -----------------------------------------------------------------
@@ -641,7 +668,13 @@ function Capture.install()
     setEvents(true)
     local bg = Capture.collectorUsable()
     if bg then
-        Capture.useCollector(bg)
+        if Capture.useCollector(bg) then return S.mode end
+        -- Its callback couldn't be registered (#61). The collector keeps the handler: ours
+        -- would take its errors away. "displaced" says Bugsy isn't seeing errors, and the
+        -- next check (any addon's load, login, a drain, the window) tries again; the
+        -- reconcile then reads what the collector stored meanwhile.
+        S.mode = "displaced"
+        noteChange(ADDON)
         return S.mode
     end
     local set, get = G("seterrorhandler"), G("geterrorhandler")
@@ -801,6 +834,18 @@ function Capture.limits()
     if S.forward.suspended then
         out[#out + 1] = "Bugsy stopped passing errors to the handler it replaced after a slow call. Bugsy still "
             .. "captures the errors it receives; that handler no longer gets them from Bugsy. Reload to retry."
+    end
+    -- #61: the collector is there, its live callback couldn't be registered
+    local sf = S.stats.subscribeFailed
+    if S.mode ~= "collector" and sf > 0 then
+        out[#out + 1] = ("Bugsy couldn't connect to the other error collector (%d attempt%s failed). It tries again "
+            .. "at its next check, then reads what that collector stored meanwhile."):format(sf, sf == 1 and "" or "s")
+    end
+    -- #60: the game's timer failed
+    if S.scheduleFailing then
+        local queued, counts = Capture.pending()
+        out[#out + 1] = ("The game's timer failed, so caught errors wait in memory (%d now) until Bugsy can record "
+            .. "them: opening Bugsy's window records them."):format(queued + counts)
     end
     return out
 end

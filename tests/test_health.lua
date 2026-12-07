@@ -258,4 +258,64 @@ check(md:find("Forwarding: suspended", 1, true), "and the suspension")
 local manual = ns5.Report.Manual("OtherAddon", {})
 eq(manual.capture.health.pause.status, "suspected", "manual reports carry it too")
 
+-- A failed drain timer (#60): the queued error must not wait for the next one, and the
+-- status says so while it waits.
+local realAfter = C_Timer.After
+local afterCalls, timerDown = 0, false
+local function stubAfter(drain)
+    C_Timer.After = function(s, fn)
+        if fn == drain then afterCalls = afterCalls + 1 end   -- the drain's attempts (notices use timers too)
+        if timerDown then error("timer unavailable") end
+        return realAfter(s, fn)
+    end
+end
+local ns6, C6, S6 = fresh()
+WoW.advance(2)                                       -- the timer armed at load has fired
+stubAfter(C6.drain)
+-- 1. It fails once after login, then works again; no second error comes.
+timerDown = true
+WoW.raise("a lone error")
+WoW.advance(5)
+eq(count(S6, "a lone error"), 0, "the timer failed: the error waits in memory")
+eq((C6.pending()), 1, "one record queued")
+eq(C6.state.scheduleFailing, true, "the failure is kept")
+local h6 = ns6.Model.Health()
+eq(h6.level, "warn", "the status isn't plain 'Monitoring active'")
+check(h6.text:find("1 errors waiting: the game's timer failed", 1, true), "it says an error is waiting: " .. h6.text)
+local limitSaid
+for _, l in ipairs(C6.limits()) do if l:find("The game's timer failed", 1, true) then limitSaid = l end end
+check(limitSaid and limitSaid:find("(1 now)", 1, true), "the status lines and reports say it too")
+timerDown = false
+WoW.advance(5)
+eq(count(S6, "a lone error"), 0, "a working timer alone doesn't bring it back (nothing asks)")
+ns6.UI.Toggle()                                      -- the player opens Bugsy
+WoW.advance(0)
+eq(count(S6, "a lone error"), 1, "opening the window records it, once")
+eq((C6.pending()), 0, "nothing left waiting")
+eq(C6.state.scheduleFailing, false, "a timer armed again clears the failure")
+eq(ns6.Model.Health().level, "ok", "Monitoring active again")
+ns6.UI.Toggle()
+
+-- 2. The timer stays down: opening the window drains here, once, with no retry loop.
+timerDown = true
+WoW.raise("a stuck error")
+WoW.advance(5)
+eq(count(S6, "a stuck error"), 0, "waiting")
+afterCalls = 0
+ns6.UI.Show()
+eq(count(S6, "a stuck error"), 1, "opening the window records it at once, the timer still down")
+eq((C6.pending()), 0, "nothing left waiting")
+eq(afterCalls, 1, "one drain timer attempt for that opening: no loop")
+check(ns6.Model.Health().text:find("the game's timer failed: new errors may wait until this window opens", 1, true),
+    "the status still says the timer is down")
+afterCalls = 0
+ns6.UI.Show(); ns6.UI.Show()
+eq(afterCalls, 0, "nothing waiting: opening again doesn't touch the timer")
+eq(count(S6, "a stuck error"), 1, "and nothing is recorded twice")
+-- an addon's load and login recover too, by the same route
+WoW.raise("waiting at an addon's load")
+WoW.fire("ADDON_LOADED", "SomeAddon")
+eq(count(S6, "waiting at an addon's load"), 1, "the next addon's load records it")
+C_Timer.After = realAfter
+
 done("test_health")
