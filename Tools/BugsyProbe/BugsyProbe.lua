@@ -775,65 +775,100 @@ local function dlFlood()
     end)
     return true, "scheduled"
 end
--- The copy while errors arrive (#52), measured rather than only asked: drainload's rev 3
--- run saw the hint unselected at 14 s and Ctrl+C reach no text box, but the owner may
--- have clicked elsewhere first. Each frame from Run until the reload, this logs whether
--- the keyboard is on Bugsy's copy (a multi-line box inside BugsyFrame), when it leaves,
--- every rewrite of that box (OnTextChanged; `user` false = Bugsy's SetText), and each error.
-local CH = { log = nil, start = 0, hooked = setmetatable({}, { __mode = "k" }), last = nil }
+-- The copy while errors arrive (#52), measured rather than only asked. drainload rev 3 saw
+-- the hint unselected at 14 s and Ctrl+C reach no text box, with the probe's panel clicked
+-- last; copyhold rev 1 logged no keyboard focus on the copy at all, which can't tell
+-- "Select all wasn't clicked after Run" from "the probe didn't recognise the box". So rev 2
+-- finds Bugsy's copy and its hint itself when Run is pressed (and refuses to start without
+-- them), then logs each frame: the keyboard on the copy or not, every rewrite of the copy
+-- (OnTextChanged; `user` false = Bugsy's SetText), every change of the hint, each error.
+local CH = { log = nil, start = 0, hooked = setmetatable({}, { __mode = "k" }) }
 local function chNote(what, extra)
     local log = CH.log
-    if not log or #log >= 60 then return end
+    if not log or #log >= 80 then return end
     log[#log + 1] = { at = ("%.2f"):format(GetTime() - CH.start), what = what, extra = extra }
 end
-local function chCopyBox(f)
+local function chText(r)
+    local ok, text = pcall(r.GetText, r)
+    return ok and type(text) == "string" and text or nil
+end
+local function chIsReport(text)
+    return text ~= nil and (text:find("## Bugsy report", 1, true) == 1
+        or text:find("Bug report from Bugsy", 1, true) == 1 or text:sub(1, 1) == "{")
+end
+-- Bugsy's shown copy: a visible edit box under BugsyFrame holding a report.
+local function chFindCopy()
     local root = G("BugsyFrame")
-    if not (root and f and f.GetObjectType and f:GetObjectType() == "EditBox") then return nil end
-    if not (f.IsMultiLine and f:IsMultiLine()) then return nil end
-    local p = f
-    for _ = 1, 12 do
-        p = p and p.GetParent and p:GetParent()
-        if p == root then return f end
+    if not (root and root.IsShown and root:IsShown()) then return nil end
+    local seen, stack = 0, { { root, 0 } }
+    while #stack > 0 and seen < 3000 do
+        local top = table.remove(stack)
+        local f, depth = top[1], top[2]
+        seen = seen + 1
+        if f.GetObjectType and f:GetObjectType() == "EditBox" and f:IsVisible() and chIsReport(chText(f)) then
+            return f
+        end
+        if depth < 12 and f.GetChildren then
+            for _, c in ipairs({ f:GetChildren() }) do stack[#stack + 1] = { c, depth + 1 } end
+        end
     end
     return nil
 end
-local function chHead(f)
-    local ok, text = pcall(f.GetText, f)
-    return ok and type(text) == "string" and text:sub(1, 24) or "?"
+-- The Copy step's hint: a font string of the box's page (edit, scroll, holder, page).
+local function chFindHint(box)
+    local page = box:GetParent()
+    page = page and page:GetParent()
+    page = page and page:GetParent()
+    if not (page and page.GetRegions) then return nil end
+    for _, r in ipairs({ page:GetRegions() }) do
+        local text = r.GetObjectType and r:GetObjectType() == "FontString" and chText(r)
+        if text and (text:find("Select all, then", 1, true) == 1 or text:find("Selected:", 1, true) == 1) then
+            return r
+        end
+    end
+    return nil
 end
 local function chStart()
+    local box = chFindCopy()
+    if not box then return false, "open Bugsy's Copy step first (Copy for a bug report), then Run" end
+    local hint = chFindHint(box)
     local t = BugsyProbeDB.drainload or {}
     BugsyProbeDB.drainload = t
-    t.copyDone, t.copy = nil, { log = {} }
-    CH.log, CH.start, CH.last = t.copy.log, GetTime(), false
+    local run = ("%.0f"):format(GetTime() * 1000)          -- new messages: nothing on screen repeats
+    t.copyDone, t.copy = nil, { log = {}, run = run, hintFound = hint ~= nil }
+    CH.log, CH.start = t.copy.log, GetTime()
     local focus = G("GetCurrentKeyBoardFocus")
+    local function focused() return focus ~= nil and focus() == box end
+    local function hintText() return hint and chText(hint) or nil end
+    CH.focus, CH.hint = focused(), hintText()
+    chNote("start", ("focus=%s hint=%s copy=%s"):format(tostring(CH.focus), tostring(CH.hint), (chText(box) or "?"):sub(1, 24)))
+    if not CH.hooked[box] then
+        CH.hooked[box] = true
+        box:HookScript("OnTextChanged", function(self, user)
+            if CH.log then chNote(user and "typed" or "rewrite", (chText(self) or "?"):sub(1, 24)) end
+        end)
+    end
     CH.tracker = CH.tracker or CreateFrame("Frame")
     CH.tracker:SetScript("OnUpdate", function()
-        local box = chCopyBox(focus and focus() or nil)
-        if box and not CH.hooked[box] then
-            CH.hooked[box] = true
-            box:HookScript("OnTextChanged", function(self, user)
-                if CH.log then chNote(user and "typed" or "rewrite", chHead(self)) end
-            end)
+        local now, h = focused(), hintText()
+        if now ~= CH.focus then
+            CH.focus = now
+            local other = not now and focus and focus()
+            chNote(now and "focus" or "blur", other and (other.GetName and other:GetName() or other:GetObjectType()) or nil)
         end
-        local now = box ~= nil
-        if now ~= CH.last then
-            CH.last = now
-            chNote(now and "focus" or "blur", box and chHead(box) or nil)
-        end
+        if h ~= CH.hint then CH.hint = h; chNote("hint", h) end
     end)
-    local run = t.run or "x"
     for i = 1, 10 do
         C_Timer.After(8 + i * 0.5, function()
             chNote("error", i)
-            dlRaise("BugsyProbe drainload unrelated r" .. run .. " " .. dlWord(i))
+            dlRaise("BugsyProbe copyhold unrelated r" .. run .. " " .. dlWord(i))
         end)
     end
     C_Timer.After(14, function()
-        t.copy.focusAt14 = CH.last
+        t.copy.focusAt14, t.copy.hintAt14 = CH.focus, CH.hint
         t.copyDone = true
     end)
-    return true, "errors from 8 s to 13 s"
+    return true, "found the copy" .. (hint and " and its hint" or " (not its hint)") .. "; errors from 8 s to 13 s"
 end
 
 Probe:Steps("drainload", {
@@ -858,8 +893,8 @@ Probe:Steps("drainload", {
 -- the flood. The Ctrl+C test comes before any click: a click elsewhere can take the
 -- keyboard from the copy, which drainload rev 3 couldn't tell apart (owner, #67).
 Probe:Steps("copyhold", {
-    title = "The copy stays selected while errors arrive (#52)", rev = 1,
-    { text = "Open Bugsy (/bugsy), select any problem and click Copy for a bug report. Then press Run here. Within 8 s, click Select all in Bugsy's Copy step, then don't click anything at all: 10 errors arrive from 8 s to 13 s.",
+    title = "The copy stays selected while errors arrive (#52)", rev = 2,
+    { text = "Open Bugsy (/bugsy), select any problem and click Copy for a bug report, so its Copy step shows. Then: 1) press Run here (it checks it finds the copy); 2) AFTER that, click Select all in Bugsy, within 8 s; 3) don't click anything else: 10 errors arrive from 8 s to 13 s.",
       run = chStart },
     { text = "Waiting until 14 s. Don't click anything, here or in the game.", wait = function()
         local t = BugsyProbeDB.drainload

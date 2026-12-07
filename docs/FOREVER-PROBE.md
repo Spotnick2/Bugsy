@@ -181,10 +181,16 @@ Added after the Fable review (2026-11-17):
   10 unrelated errors arrive, and was **inconclusive**: at 14 s the screenshot showed the Copy
   step's hint unselected, and Ctrl+C reached no text box, but the owner's last click was on the
   probe's panel, which had the keyboard. `copyhold` (its own procedure now) asks for Run first,
-  then Select all in Bugsy as the last click, and the Ctrl+C test before any other click. It
-  logs, each frame, whether the keyboard is on Bugsy's copy, when it leaves, every rewrite of
-  that box (`OnTextChanged`) and each error's arrival. Until it runs, the kept selection is
-  covered by `test_ui` only.
+  then Select all in Bugsy as the last click, and the Ctrl+C test before any other click.
+  - **`copyhold` rev 1 (run #952): inconclusive too.** No keyboard focus on a Bugsy box was
+    logged at all from Run to 14 s, the hint was unselected at 14 s and Ctrl+C copied nothing.
+    That can't tell "Select all wasn't clicked after Run" from "the probe didn't recognise the
+    box". Bugsy itself logged nothing wrong, and no probe error.
+  - **Rev 2** finds Bugsy's copy and its hint when Run is pressed and refuses to start without
+    them (checked against Bugsy's window in the test harness). Each frame it logs the keyboard
+    on the copy or not (and who has it otherwise), every rewrite of the copy (`OnTextChanged`),
+    every change of the hint, and each error. Its errors carry a new run id, so none repeats a
+    problem on screen. Until it runs, the kept selection is covered by `test_ui` only.
 
 Limits of what can be measured:
 - A native handler cannot capture an error raised **before it was installed**. P5's
