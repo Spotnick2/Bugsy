@@ -230,6 +230,9 @@ function W.ReadOnly(parent)
         self.edit:SetFocus()
         self.edit:HighlightText()
     end
+    function holder.focused(self)
+        return self.edit:HasFocus() == true
+    end
     return holder
 end
 

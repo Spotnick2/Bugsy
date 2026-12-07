@@ -441,7 +441,9 @@ under "Possible explanation (not a diagnosis)". Initial rules, worded to their e
     draws the latest state once, at its next frame (`OnUpdate`), however many records a drain
     stored. Navigation, settings and the player's own actions redraw at once. A read-only box
     isn't rewritten when its text is unchanged, so a redraw keeps the player's selection and
-    scroll; a selected Copy details whose text changed (the problem repeated) is selected again.
+    scroll. A Copy details whose text changed (the problem repeated) is selected again only
+    while its box still has the keyboard: after Escape or a click elsewhere, a redraw updates
+    the copy without taking the keyboard back (Codex, #67).
   - **Empty states**, distinct: none ("No problems detected this session", "Bugsy's keeping
     watch.", "Something still isn't working?" and Report a problem), no results (Clear search),
     only muted (Show muted), and **interrupted**, which comes first: an empty list never implies

@@ -778,11 +778,13 @@ local function refreshDetail(f, p)
     -- copy in it instead, with the account's own names replaced, and the hint says which
     -- The text is built only while the section is open (#52); unchanged, it isn't rewritten,
     -- so the selection stays. A copy whose text changed (the problem repeated) is selected
-    -- again, since the hint says to press Ctrl+C.
+    -- again, since the hint says to press Ctrl+C, but only while the box still has the
+    -- keyboard: after Escape or a click elsewhere, a redraw doesn't take it back (Codex, #67).
     local copying = state.copyHintFor == p.id
     if copying then
         local text, hint = UI.DetailsToCopy(p)
-        if d.tech:setFixed(UI.escape(text)) then d.tech:selectAll() end
+        local focused = d.tech:focused()
+        if d.tech:setFixed(UI.escape(text)) and focused then d.tech:selectAll() end
         d.copyHint:SetText(hint)
     elseif state.open.tech then
         d.tech:setFixed(UI.escape(UI.Details(p)))

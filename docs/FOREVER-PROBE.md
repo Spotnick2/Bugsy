@@ -169,7 +169,10 @@ Added after the Fable review (2026-11-17):
   status are covered by `test_collector` only.
 - **To measure: `drainload`** (#46, #52). With 120 problems stored and the History window open, 400
   repeats in 5 bursts of 80 (under the client's pause at 100) fill the count map: the longest frame,
-  the most records waiting and the frames until none wait. Then a report's copy, selected, while
+  the most records waiting and the frames until none wait. The seed and the flood raise from one
+  line, so the flood repeats the seeded problems (one signature each); the record says whether
+  they absorbed it (`absorbed`: no new problem, occurrences grown by what was raised), and a run
+  where they didn't isn't an acceptance result (Codex, #67). Then a report's copy, selected, while
   10 unrelated errors arrive: is it still selected, and does Ctrl+C copy it? Until it runs, the
   drain's shared budget and the once-a-frame redraw are covered by `test_capture` and `test_ui`
   only.

@@ -71,6 +71,7 @@ local kitSetText = Methods.SetText
 function Methods.SetText(w, ...) w._writes = (w._writes or 0) + 1; return kitSetText(w, ...) end
 function Methods.SetFocus(e) e._focus = true end
 function Methods.ClearFocus(e) e._focus = false end
+function Methods.HasFocus(e) return e._focus == true end
 function Methods.LockHighlight(b) b._locked = true end
 function Methods.UnlockHighlight(b) b._locked = false end
 function Methods.AddMessage(f, text) table.insert(WoW.lines, text) end

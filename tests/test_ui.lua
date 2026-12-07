@@ -495,6 +495,17 @@ WoW.raise("Interface/AddOns/TestAddon/Core.lua:12: Vexa Thornby's bag on Realm N
 drain(); WoW.tick(0)
 check(d3.tech.edit._writes > techWrites, "a repeat of this problem: its copy is rewritten")
 check(d3.tech.edit._highlighted, "and selected again, as the hint says")
+-- ...but only while the box has the keyboard: after Escape, a repeat doesn't take it back (Codex, #67).
+d3.tech.edit:GetScript("OnEscapePressed")(d3.tech.edit)
+techWrites = d3.tech.edit._writes
+for _, b in pairs(ns3.Capture.buckets) do b.tokens = b.rate end
+WoW.raise("Interface/AddOns/TestAddon/Core.lua:12: Vexa Thornby's bag on Realm Nine is nil")
+drain(); WoW.tick(0)
+check(d3.tech.edit._writes > techWrites, "after Escape, a repeat still updates the copy")
+check(not d3.tech.edit._focus, "but doesn't take the keyboard back")
+check(not d3.tech.edit._highlighted, "nor select it")
+UI.CopyDetails()
+check(d3.tech.edit._focus and d3.tech.edit._highlighted, "Copy details still gives it the keyboard, selected")
 copied = d3.tech.edit._text
 fire(d3.sections.tech.header)                  -- closed: back to the evidence as stored
 fire(d3.sections.tech.header)

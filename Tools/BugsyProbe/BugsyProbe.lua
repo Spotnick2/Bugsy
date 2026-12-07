@@ -688,6 +688,23 @@ local function dlWord(i)               -- letters: numbers are normalised in Bug
     repeat s = string.char(97 + (i - 1) % 26) .. s; i = math.floor((i - 1) / 26) until i == 0
     return s
 end
+-- The seed and the flood raise from this one line (Codex, #67): the grouping signature reads
+-- the stack's first location, so a flood raised elsewhere would make a second problem per
+-- message instead of counting repeats of the seeded ones.
+local function dlRaise(text) error(text, 0) end
+-- This run's seeded problems in Bugsy's store: how many, and their occurrences in all.
+local function dlTally(run)
+    local db = G("BugsyDB")
+    local problems = type(db) == "table" and type(db.problems) == "table" and db.problems or {}
+    local prefix, n, total = "BugsyProbe drainload r" .. run .. " ", 0, 0
+    for _, p in pairs(problems) do
+        if type(p) == "table" and type(p.title) == "string" and p.title:find(prefix, 1, true)
+            and type(p.count) == "number" then
+            n, total = n + 1, total + p.count
+        end
+    end
+    return n, total
+end
 local function dlPending()
     local B = G("Bugsy")
     if not (B and B.Status) then return -1 end
@@ -698,9 +715,13 @@ local function dlSeed()
     BugsyProbeDB.drainload = { run = ("%.0f"):format(GetTime() * 1000) }
     local run = BugsyProbeDB.drainload.run
     for i = 1, DL.seed do
-        C_Timer.After(i * 0.1, function() error("BugsyProbe drainload r" .. run .. " " .. dlWord(i), 0) end)
+        C_Timer.After(i * 0.1, function() dlRaise("BugsyProbe drainload r" .. run .. " " .. dlWord(i)) end)
     end
-    C_Timer.After(DL.seed * 0.1 + 2, function() BugsyProbeDB.drainload.seeded = true end)
+    C_Timer.After(DL.seed * 0.1 + 2, function()
+        local t = BugsyProbeDB.drainload
+        t.seedProblems, t.seedCount = dlTally(run)
+        t.seeded = true
+    end)
     return true, ("%d different errors over %d s"):format(DL.seed, DL.seed * 0.1)
 end
 local function dlFlood()
@@ -725,7 +746,7 @@ local function dlFlood()
             local k = (b * DL.burst + i - 1) % DL.seed + 1
             C_Timer.After(0.25 * b, function()
                 n = n + 1
-                error("BugsyProbe drainload r" .. t.run .. " " .. dlWord(k), 0)
+                dlRaise("BugsyProbe drainload r" .. t.run .. " " .. dlWord(k))
             end)
         end
     end
@@ -733,11 +754,19 @@ local function dlFlood()
         tracker:SetScript("OnUpdate", nil)
         local B = G("Bugsy")
         local okS, mode, lost, failures = pcall(B and B.Status or error)
+        -- The flood counts only if its repeats landed on the seeded problems: no new
+        -- problem, and their occurrences grew by what was raised (less what was lost).
+        local problems, count = dlTally(t.run)
+        local grew = count - (t.seedCount or 0)
         t.flood = { raised = n, maxFrameMs = maxMs, frames = frames, framesToEmpty = settledAt,
             maxPending = maxPending, lost = okS and lost or nil, failures = okS and failures or nil,
-            mode = okS and mode or nil, window = G("BugsyFrame") and G("BugsyFrame"):IsShown() or false }
+            mode = okS and mode or nil, window = G("BugsyFrame") and G("BugsyFrame"):IsShown() or false,
+            seedProblems = t.seedProblems, problemsAfter = problems, countGrew = grew,
+            absorbed = problems == t.seedProblems and grew == n }
         say(("drainload: %d raised; longest frame %.1f ms over %d frames; most waiting %d; empty after %s frames; window open %s")
             :format(n, maxMs, frames, maxPending, tostring(settledAt), tostring(t.flood.window)))
+        say(("drainload: seeded problems %s -> %d; their occurrences grew by %d of %d raised; absorbed %s")
+            :format(tostring(t.seedProblems), problems, grew, n, tostring(t.flood.absorbed)))
     end)
     return true, "scheduled"
 end
@@ -754,7 +783,7 @@ local function dlCopyErrors()
 end
 
 Probe:Steps("drainload", {
-    title = "Drain load with the window open (#46, #52)", rev = 1,
+    title = "Drain load with the window open (#46, #52)", rev = 2,
     { text = "Start from a fresh /reload. Press Run: 120 different errors over 12 s fill Bugsy's history.",
       run = dlSeed },
     { text = "Waiting for them (about 14 s).", wait = function()
