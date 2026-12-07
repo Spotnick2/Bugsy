@@ -22,7 +22,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-if (-not (Test-Path $AddOnsPath)) { Write-Error "AddOns path not found: $AddOnsPath"; exit 1 }
+if (-not (Test-Path -LiteralPath $AddOnsPath -PathType Container)) { Write-Error "AddOns path not found: $AddOnsPath"; exit 1 }
+# Absolute from here on (#45): a relative path is read against this shell's location, once,
+# so the copy, the stale-file sweep and the probe's host all mean the same folder.
+$AddOnsPath = (Resolve-Path -LiteralPath $AddOnsPath).ProviderPath
 $ForeverProbe = if ($env:FOREVERPROBE) { $env:FOREVERPROBE } else { Join-Path (Split-Path -Parent $RepoRoot) "ForeverProbe" }
 $Toc = "!Bugsy.toc"
 
@@ -48,10 +51,16 @@ function Deploy-Addon {
         }
         Write-Host "  $f"
     }
-    # A file removed from the repo must not linger where the client finds it.
+    # A file removed from the repo must not linger where the client finds it. Paths are taken
+    # relative to the folder as enumerated (#45: never by trimming a length off another
+    # spelling of it), and nothing outside that folder is ever removed.
     $keep = $files | ForEach-Object { $_.Replace("/", "\") }
-    Get-ChildItem -LiteralPath $dest -File -Recurse | ForEach-Object {
-        $rel = $_.FullName.Substring($dest.Length + 1)
+    $root = (Get-Item -LiteralPath $dest).FullName.TrimEnd('\', '/')
+    Get-ChildItem -LiteralPath $root -File -Recurse | ForEach-Object {
+        $rel = [IO.Path]::GetRelativePath($root, $_.FullName).Replace("/", "\")
+        if ($rel.StartsWith("..") -or [IO.Path]::IsPathRooted($rel)) {
+            Write-Error "refusing to remove $($_.FullName): outside $root"; exit 1
+        }
         if ($keep -notcontains $rel) {
             Write-Host "  removing stale $rel" -ForegroundColor DarkYellow
             Remove-Item -LiteralPath $_.FullName -Force

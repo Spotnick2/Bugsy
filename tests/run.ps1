@@ -29,4 +29,12 @@ if (Test-Path -LiteralPath $probeToc) {
         Where-Object { $_ -notmatch "^#" -and $_ -match "[.]lua$" } | ForEach-Object { "Tools\BugsyProbe\$_" })
 }
 & (Join-Path $kit "scripts\run.ps1") -RepoRoot $RepoRoot -Toc "!Bugsy.toc" -Extra $extra -Lua $Lua
-exit $LASTEXITCODE
+$code = $LASTEXITCODE
+
+# Tools/deploy.ps1 into disposable folders (#45). Windows only, like the deploy script: CI
+# (Ubuntu) runs the Lua tests alone.
+if ($IsWindows) {
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot "test_deploy.ps1")
+    if ($LASTEXITCODE -ne 0) { $code = 1 }
+}
+exit $code

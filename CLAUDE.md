@@ -43,7 +43,8 @@ else. This repo is MIT.
 ## Toolchain
 
 ```powershell
-pwsh tests\run.ps1                 # luac -p + every tests\test_*.lua, through WowTestKit (tests\kit.pin)
+pwsh tests\run.ps1                 # luac -p + every tests\test_*.lua, through WowTestKit (tests\kit.pin),
+                                   # then tests\test_deploy.ps1 (Windows: deploy.ps1 into temp folders)
 pwsh Tools\deploy.ps1              # copy !Bugsy into _forever_\Interface\AddOns
 pwsh Tools\deploy.ps1 -Probe       # ...and BugsyProbe (deploys ..\ForeverProbe first)
 ```
