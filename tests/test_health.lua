@@ -357,7 +357,7 @@ local function rowTitles()
 end
 timerDown = false
 WoW.raise("a first new problem")    -- recorded through a working timer: its notice is flushed now
-WoW.advance(0)
+WoW.advance(0); WoW.tick(0)         -- one frame: the timer's drain, then the window draws (#52)
 eq(count(S6, "a first new problem"), 1, "recorded")
 check(rowTitles():find("a first new problem", 1, true), "and listed")
 timerDown = true

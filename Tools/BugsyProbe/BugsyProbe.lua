@@ -677,6 +677,108 @@ Probe:Steps("floods", {
     { text = "Reload to end the procedure with error reporting on.", reload = true },
 })
 
+-- Drain load with the window open (#46, #52), rev 1. A populated store, then repeats of
+-- stored problems in bursts of 80 (under the client's pause at 100): past the capture
+-- budget they go to the count map, whose entries the drain now takes under the same
+-- budget as records, and the window redraws once a frame. Measured: the longest frame,
+-- and how many frames until nothing waits. Then a report's copy while errors arrive.
+local DL = { burst = 80, bursts = 5, seed = 120 }
+local function dlWord(i)               -- letters: numbers are normalised in Bugsy's signatures
+    local s = ""
+    repeat s = string.char(97 + (i - 1) % 26) .. s; i = math.floor((i - 1) / 26) until i == 0
+    return s
+end
+local function dlPending()
+    local B = G("Bugsy")
+    if not (B and B.Status) then return -1 end
+    local ok, _, _, _, pending = pcall(B.Status)
+    return ok and pending or -1
+end
+local function dlSeed()
+    BugsyProbeDB.drainload = { run = ("%.0f"):format(GetTime() * 1000) }
+    local run = BugsyProbeDB.drainload.run
+    for i = 1, DL.seed do
+        C_Timer.After(i * 0.1, function() error("BugsyProbe drainload r" .. run .. " " .. dlWord(i), 0) end)
+    end
+    C_Timer.After(DL.seed * 0.1 + 2, function() BugsyProbeDB.drainload.seeded = true end)
+    return true, ("%d different errors over %d s"):format(DL.seed, DL.seed * 0.1)
+end
+local function dlFlood()
+    local t = BugsyProbeDB.drainload
+    if not (t and t.seeded) then return false, "seed first" end
+    t.flood = nil
+    local maxMs, frames, last, settledAt = 0, 0, debugprofilestop(), nil
+    local maxPending, n = 0, 0
+    local tracker = CreateFrame("Frame")
+    tracker:SetScript("OnUpdate", function()
+        local now = debugprofilestop()
+        local dt = now - last
+        last = now
+        frames = frames + 1
+        if dt > maxMs then maxMs = dt end
+        local p = dlPending()
+        if p > maxPending then maxPending = p end
+        if n >= DL.burst * DL.bursts and p == 0 and not settledAt then settledAt = frames end
+    end)
+    for b = 0, DL.bursts - 1 do
+        for i = 1, DL.burst do
+            local k = (b * DL.burst + i - 1) % DL.seed + 1
+            C_Timer.After(0.25 * b, function()
+                n = n + 1
+                error("BugsyProbe drainload r" .. t.run .. " " .. dlWord(k), 0)
+            end)
+        end
+    end
+    C_Timer.After(0.25 * DL.bursts + 3, function()
+        tracker:SetScript("OnUpdate", nil)
+        local B = G("Bugsy")
+        local okS, mode, lost, failures = pcall(B and B.Status or error)
+        t.flood = { raised = n, maxFrameMs = maxMs, frames = frames, framesToEmpty = settledAt,
+            maxPending = maxPending, lost = okS and lost or nil, failures = okS and failures or nil,
+            mode = okS and mode or nil, window = G("BugsyFrame") and G("BugsyFrame"):IsShown() or false }
+        say(("drainload: %d raised; longest frame %.1f ms over %d frames; most waiting %d; empty after %s frames; window open %s")
+            :format(n, maxMs, frames, maxPending, tostring(settledAt), tostring(t.flood.window)))
+    end)
+    return true, "scheduled"
+end
+local function dlCopyErrors()
+    local t = BugsyProbeDB.drainload or {}
+    BugsyProbeDB.drainload = t
+    t.copyDone = nil
+    local run = t.run or "x"
+    for i = 1, 10 do
+        C_Timer.After(8 + i * 0.5, function() error("BugsyProbe drainload unrelated r" .. run .. " " .. dlWord(i), 0) end)
+    end
+    C_Timer.After(14, function() t.copyDone = true end)
+    return true, "errors from 8 s to 13 s"
+end
+
+Probe:Steps("drainload", {
+    title = "Drain load with the window open (#46, #52)", rev = 1,
+    { text = "Start from a fresh /reload. Press Run: 120 different errors over 12 s fill Bugsy's history.",
+      run = dlSeed },
+    { text = "Waiting for them (about 14 s).", wait = function()
+        local t = BugsyProbeDB.drainload
+        return t and t.seeded, "seeding"
+    end, timeout = 40 },
+    { text = "Open Bugsy (/bugsy) and click History, so the populated list is on screen. Then press Run here: 400 repeats of those errors in 5 bursts.",
+      run = dlFlood },
+    { text = "Waiting (about 5 s). Keep Bugsy's window open.", wait = function()
+        local t = BugsyProbeDB.drainload
+        return t and t.flood ~= nil, "running"
+    end, timeout = 40, screenshot = "drainload-window" },
+    { text = "Did the game stutter or freeze while Bugsy's list updated?", ask = true },
+    { text = "In Bugsy, select any problem, click Copy for a bug report. Then press Run here, and within 8 s click Select all in Bugsy's Copy step. Errors arrive from 8 s to 13 s.",
+      run = dlCopyErrors },
+    { text = "Waiting until 14 s. Don't click anything.", wait = function()
+        local t = BugsyProbeDB.drainload
+        return t and t.copyDone, "errors arriving"
+    end, timeout = 40, screenshot = "drainload-copy" },
+    { text = "Is the report in Bugsy's Copy step still highlighted, and does its hint still say it's selected?", ask = true },
+    { text = "Without clicking into Bugsy's box, press Ctrl+C, then paste into a chat line (then Escape): did it paste the report's first line?", ask = true },
+    { text = "Reload to end the procedure.", reload = true },
+})
+
 Probe:Steps("throw", {
     title = "A handler that throws (P9)", rev = 1,
     { text = "Press Run: the measuring handler will throw on one error.", run = throwingHandler },

@@ -167,6 +167,12 @@ Added after the Fable review (2026-11-17):
   window opens) is covered by `test_health` only.
 - **Not measured**: the collector's `EventRegistry` registration failing (#61). The retry and its
   status are covered by `test_collector` only.
+- **To measure: `drainload`** (#46, #52). With 120 problems stored and the History window open, 400
+  repeats in 5 bursts of 80 (under the client's pause at 100) fill the count map: the longest frame,
+  the most records waiting and the frames until none wait. Then a report's copy, selected, while
+  10 unrelated errors arrive: is it still selected, and does Ctrl+C copy it? Until it runs, the
+  drain's shared budget and the once-a-frame redraw are covered by `test_capture` and `test_ui`
+  only.
 
 Limits of what can be measured:
 - A native handler cannot capture an error raised **before it was installed**. P5's

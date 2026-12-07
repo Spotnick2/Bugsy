@@ -21,6 +21,12 @@
 - **An error caught when the game's timer fails is no longer left waiting unseen.** Bugsy's
   window records it when it opens and while it's open, and so do the next addon's load and login.
   Until then the status says how many errors are waiting instead of "Monitoring active".
+- **A flood of errors no longer makes the game stutter with Bugsy's window open.** Bugsy records
+  repeated errors a few at a time instead of all at once, and its window redraws once a frame
+  instead of once per error.
+- **Copying a report is no longer interrupted by new errors.** An error that arrives while the
+  report is selected for copying no longer clears the selection. The hint says to select again
+  only when the text actually changed, for example in another format.
 - **Reading from another error collector starts only once Bugsy is connected to it.** If
   connecting fails, the status says so, Bugsy tries again on its own, then picks up the errors
   that collector stored meanwhile. Before, it could say it was reading from the collector while

@@ -220,12 +220,15 @@ load, login, and the open window's `OnUpdate` twice a second, which needs no tim
 timer and, if that fails too, drains right there under the same budget. One attempt a call, never
 a loop, and a record leaves the queue once, so nothing is processed twice. The open window also
 redraws its footer when the health changed without a store change. `Drain` clears the flag first, processes
-records under a budget (at most 50 records **or** 4 ms by `debugprofilestop`, each record's own work
-bounded by the byte caps), each under `pcall` (a failing record is dropped and counted), and
-reschedules itself while work remains. **Pending work** is the queue **and** the count map (§6):
-a count-tier update schedules the drain the same way; the drain takes the map by swapping it for
-an empty one, then transfers each entry once (a failure drops that entry and counts it, never
-replays it). Handled errors from the library wake it through the bridge (§11). Errors before our `ADDON_LOADED` stay in the in-memory queue; the drain does nothing
+records under a budget (at most 50 operations **or** 4 ms by `debugprofilestop`, at least one a
+pass, each record's own work bounded by the byte caps), each under `pcall` (a failing record is
+dropped and counted), and reschedules itself while work remains. **Pending work** is the queue
+**and** the count map (§6): a count-tier update schedules the drain the same way. Once the queue
+is empty (a record may make the problem a count adds to), the drain transfers count entries under
+**the same budget** (#46: a transfer can scan every stored problem and notify the window), one
+at a time: each is taken out of the map before its transfer, so it is transferred once (a failure
+drops that entry and counts it, never replays it) and a repeat arriving later starts a new entry.
+What the budget leaves waits for the next pass. Handled errors from the library wake it through the bridge (§11). Errors before our `ADDON_LOADED` stay in the in-memory queue; the drain does nothing
 until the saved table is adopted, then merges them (P5 checks timer behaviour during load).
 
 ## 4. Incidents and grouping
@@ -433,6 +436,12 @@ under "Possible explanation (not a diagnosis)". Initial rules, worded to their e
     says so; **Copy details** puts a copy in the box with the account's own names replaced, as a
     report does, and selects it, with a hint that says so, whether it holds locals, and when an
     older sample's character is unknown (#49). Closing the section goes back to the stored text.
+    Its text is built only while the section is open (#52).
+  - **Redraws** (#52): a capture's change (the store's listener) only marks the open window; it
+    draws the latest state once, at its next frame (`OnUpdate`), however many records a drain
+    stored. Navigation, settings and the player's own actions redraw at once. A read-only box
+    isn't rewritten when its text is unchanged, so a redraw keeps the player's selection and
+    scroll; a selected Copy details whose text changed (the problem repeated) is selected again.
   - **Empty states**, distinct: none ("No problems detected this session", "Bugsy's keeping
     watch.", "Something still isn't working?" and Report a problem), no results (Clear search),
     only muted (Show muted), and **interrupted**, which comes first: an empty list never implies
@@ -489,7 +498,9 @@ under "Possible explanation (not a diagnosis)". Initial rules, worded to their e
   expandable), **3 Copy & report** ("Ready to copy"; the addon's page when its TOC has one, else
   where to look; Markdown for a GitHub issue, a short plain text for a CurseForge comment
   (`Report.Short`: the error with the version and build it was captured with, a newer installed
-  version labelled apart), JSON as the advanced format; Select all and the Ctrl+C instructions). **Copy
+  version labelled apart), JSON as the advanced format; Select all and the Ctrl+C instructions; the
+  hint says "Selected" only while the text it selected is the one shown: a new format or answer
+  resets it, an unrelated capture doesn't (#52)). **Copy
   for a bug report** opens straight at step 3. The answers live in the draft (`Model.NewDraft`), so
   Back, Next and a look change keep them; every change bumps the draft's version and the copy is
   always rendered for the current one (`Model.Render`), so a stale preview can't be copied. Nothing

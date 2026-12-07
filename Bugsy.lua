@@ -113,7 +113,8 @@ Store.OnChange(function(what, p)
         local ok, err = pcall(flushNotices)
         if not ok then Capture.fail(err) end
     end
-    if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
+    -- one redraw at the window's next frame for a whole batch of records (#52)
+    if ns.UI and ns.UI.RequestRefresh then ns.UI.RequestRefresh() end
 end)
 
 -- Boot -------------------------------------------------------------------------------

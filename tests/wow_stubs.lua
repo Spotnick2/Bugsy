@@ -65,6 +65,10 @@ for _, state in ipairs({ "Normal", "Pushed", "Highlight", "Checked", "Disabled" 
     Methods["Get" .. state .. "Texture"] = function(b) return b["_" .. state] end
 end
 function Methods.HighlightText(e) e._highlighted = true end
+-- Moving the cursor ends a selection, as on the client (#52); SetText calls are counted.
+function Methods.SetCursorPosition(e, pos) e._cursor = pos; e._highlighted = false end
+local kitSetText = Methods.SetText
+function Methods.SetText(w, ...) w._writes = (w._writes or 0) + 1; return kitSetText(w, ...) end
 function Methods.SetFocus(e) e._focus = true end
 function Methods.ClearFocus(e) e._focus = false end
 function Methods.LockHighlight(b) b._locked = true end

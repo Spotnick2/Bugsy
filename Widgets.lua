@@ -216,10 +216,15 @@ function W.ReadOnly(parent)
         if type(w) == "number" and w > 0 then edit:SetWidth(w) end
     end)
     holder.scroll, holder.edit = scroll, edit
+    -- Returns true when the text changed. An unchanged text isn't written again, so a
+    -- refresh keeps the player's selection and scroll position (#52).
     function holder.setFixed(self, text)
-        self.edit.fixed = text or ""
-        self.edit:SetText(text or "")
+        text = text or ""
+        if self.edit.fixed == text and self.edit:GetText() == text then return false end
+        self.edit.fixed = text
+        self.edit:SetText(text)
         self.edit:SetCursorPosition(0)
+        return true
     end
     function holder.selectAll(self)
         self.edit:SetFocus()
