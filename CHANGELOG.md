@@ -45,6 +45,11 @@
   privacy note. Now only the evidence is replaced: messages, stacks, addon names, your answers.
   When the addon's web page has your name in it, the report leaves the link out instead of a
   broken one. Bugsy's window still shows it, for you to open.
+- **"Reached by N call paths" counts callers, not message variants.** An error whose message
+  names an object's address counted a new call path for each address, even from the same caller,
+  and could show "more than 20 call paths" for one. Now only a different stack is a different
+  path. Errors saved before this update are counted again from the occurrences Bugsy kept, and
+  say "at least" when some of their history can't be recovered.
 - **Another addon's broken error-handler replacement can't break Bugsy's catching.** If the
   check of which handler is installed fails, Bugsy counts it as an internal failure and still
   records the error and passes it on.
