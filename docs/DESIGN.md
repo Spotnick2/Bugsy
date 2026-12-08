@@ -511,12 +511,20 @@ under "Possible explanation (not a diagnosis)". Initial rules, worded to their e
   expandable), **3 Copy & report** ("Ready to copy"; the addon's page when its TOC has one, else
   where to look; Markdown for a GitHub issue, a short plain text for a CurseForge comment
   (`Report.Short`: the error with the version and build it was captured with, a newer installed
-  version labelled apart), JSON as the advanced format; Select all and the Ctrl+C instructions; the
+  version labelled apart; the latest occurrence and its first 8 stack lines, with a "Full report
+  only:" line naming what it leaves to the other formats: earlier occurrences, local variables,
+  addon context, breadcrumbs, Bugsy's possible explanation), JSON as the advanced format; Select all and the Ctrl+C instructions; the
   hint says "Selected" only while the text it selected is the one shown: a new format or answer
   resets it, an unrelated capture doesn't (#52)). **Copy
   for a bug report** opens straight at step 3. The answers live in the draft (`Model.NewDraft`), so
   Back, Next and a look change keep them; every change bumps the draft's version and the copy is
-  always rendered for the current one (`Model.Render`), so a stale preview can't be copied. Nothing
+  always rendered for the current one (`Model.Render`), so a stale preview can't be copied.
+  **One snapshot a render** (#58): Review's summary (the problem's title and count), its privacy
+  lines, the full report below it and all three formats come from the same fitted report, the
+  short text included (the minimal report when nothing else fits: it then says the evidence was
+  left out). A repeat while the window is open doesn't change them, so they never disagree and a
+  selected copy isn't rewritten (#52); it is in the next render, when an answer changes or the
+  report is prepared again. Nothing
   ever says it was copied or sent: Bugsy can't see the clipboard and sends nothing.
 - Frames are built lazily on first open. Player-facing strings go through `ns.L` (`Locale.lua`).
 

@@ -413,6 +413,38 @@ eq(words.text, "<player>'s HookScript failed in hook; <player>'s bag; <player> a
     "whole names only; a full name before its parts")
 check(#ns.Store.db().characters >= 3, "the account's list holds the characters seen")
 
+-- #58: the minimal fallback. The short text is made from the same report as the Markdown and
+-- the JSON (the minimal one), and says the evidence was left out instead of carrying it.
+local realMax58 = Report.MAX_BYTES
+Report.MAX_BYTES = 300
+local minOut = Model.Render(Model.NewDraft("problem", problemTitled("lost a bag").id))
+Report.MAX_BYTES = realMax58
+check(minOut.json and minOut.json:find('"all evidence: report too large"', 1, true), "#58: the minimal report")
+check(not minOut.markdown:find("### Error", 1, true), "#58: the Markdown is the minimal one")
+check(minOut.short:find("Evidence: left out, the report was too large to include it.", 1, true),
+    "#58: the short text says the evidence was left out")
+check(not minOut.short:find("Stack:", 1, true) and not minOut.short:find("Error (build", 1, true),
+    "#58: and doesn't carry the evidence the others dropped")
+-- What the short version leaves to the full report, from that same report.
+local shortR = Report.ForProblem(problemTitled("lost a bag"))
+local o1 = shortR.occurrences[1]
+shortR.occurrences = { Report.copy(o1), Report.copy(o1), Report.copy(o1) }
+shortR.occurrences[1].locals = "x = 1"
+shortR.occurrences[2].context = { observed = "drain", values = { TestAddon = { k = 1 } } }
+shortR.occurrences[3].breadcrumbs = { items = { { text = "t" } } }
+shortR.explanations = { { id = "x", rev = 1, confidence = "low", summary = "s", investigate = "i", evidence = {} } }
+check(Report.Short(shortR):find("Full report only: 2 earlier occurrences, local variables, addon context, "
+    .. "breadcrumbs, Bugsy's possible explanation.", 1, true), "#58: the short text names what only the full report has")
+shortR.occurrences = { Report.copy(o1), Report.copy(o1) }
+shortR.explanations = {}
+check(Report.Short(shortR):find("Full report only: 1 earlier occurrence.", 1, true), "#58: one earlier occurrence")
+shortR.occurrences = { Report.copy(o1) }
+check(not Report.Short(shortR):find("Full report only", 1, true), "#58: nothing left out: no line")
+local manualShort = Report.Manual("TestAddon", {})
+check(not Report.Short(manualShort):find("Full report only", 1, true), "#58: a manual report with nothing left out: no line")
+manualShort.occurrences[1].context = { observed = "drain", values = { TestAddon = { k = 1 } } }
+check(Report.Short(manualShort):find("Full report only: addon context.", 1, true), "#58: a manual report's context: said too")
+
 -- Wording: nothing may say a report was sent or submitted.
 for _, file in ipairs(tocFiles()) do
     local f = io.open(file, "rb"); local src = f:read("*a"); f:close()

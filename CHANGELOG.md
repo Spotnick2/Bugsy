@@ -37,6 +37,11 @@
   catching errors itself again. Now the status and new reports say so once it's back. If that
   addon takes over again, Bugsy waits for an error to come through it before saying it still
   receives them.
+- **A report's summary and its texts always agree.** If the error happened again while you
+  reviewed a report, the summary counted it but the report text didn't. Now both show the report
+  as prepared, and change together when you edit your answers. When a report is too large to
+  include the error itself, the short text for CurseForge says so instead of including it anyway,
+  and it names what only the full report holds.
 - **Another addon's broken error-handler replacement can't break Bugsy's catching.** If the
   check of which handler is installed fails, Bugsy counts it as an internal failure and still
   records the error and passes it on.
