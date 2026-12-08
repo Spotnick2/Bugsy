@@ -65,6 +65,11 @@
 - **Another addon's broken error-handler replacement can't break Bugsy's catching.** If the
   check of which handler is installed fails, Bugsy counts it as an internal failure and still
   records the error and passes it on.
+- **A report says who picked the addon.** Copying a report straight away no longer calls the addon
+  Bugsy points at "the player's choice": the report says it's Bugsy's reading. Picking it yourself
+  in Prepare report, even when it was already selected, makes it your choice. If you change it to
+  another addon, the report's title now names that addon too, like the short text and where to
+  report it.
 
 ## v0.1.0
 

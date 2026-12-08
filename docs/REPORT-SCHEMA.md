@@ -107,10 +107,18 @@ destination       { known, url, instructions, source ("library" | "toc"),
                                                      -- names; the report leaves it out
 
 player            { description, doing, happened, expected, noVisibleProblem, steps,  -- typed, ≤ 1 KB each
-                    addon }   -- #28: `description` is the window's one "Describe the problem"
+                    addon, addonSource }
+                              -- #28: `description` is the window's one "Describe the problem"
                               -- field (doing/happened stay readable); `addon` is the addon the
-                              -- player chose or kept, apart from Bugsy's attribution, and the
-                              -- destination follows it
+                              -- player chose or kept, apart from Bugsy's attribution.
+                              -- #51: `addonSource` says who picked it: "player" (chosen in the
+                              -- report flow, even the preselected one), or "suspect" / "named"
+                              -- (Bugsy's preselection, left as it was: Bugsy's reading, not the
+                              -- player's). Absent with no addon. A reader without it takes
+                              -- `addon` as before.
+                              -- The addon a report is about (Report.Subject): player.addon, else
+                              -- attribution.suspect, else attribution.named. The Markdown heading,
+                              -- the short text and `destination` all follow it.
 
 explanations      [ { id, rev, builds = { min, max }, confidence, summary, investigate, ref,
                       evidence = [ "<text>" ], noise } ]                 -- NOT facts

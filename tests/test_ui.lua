@@ -452,6 +452,25 @@ fire(v.done)
 eq(UI.state.view, "problems", "Done goes back to the problems")
 eq(UI.state.draft, nil, "and the draft is dropped")
 
+-- #51: the Review step says who picked the addon. Left as preselected, it is Bugsy's
+-- reading; picked in the picker, even the same addon, it is the player's choice.
+ReportUI.OpenFor(pid)
+dr = UI.state.draft
+fire(v.right)
+eq(dr.step, 2, "#51: on the Review step")
+check(v.review.addon.body:GetText():find("Bugsy's reading", 1, true), "#51: the preselected addon is Bugsy's reading")
+fire(v.left)
+fire(v.picker)
+typeIn(v.pickerSearch, "test")
+eq(v.pickerChoices[1].name, "TestAddon", "#51: the preselected addon in the picker")
+fire(v.pickerRows[1])
+eq(dr.addon, "TestAddon", "#51: picked again")
+eq(dr.guess, false, "#51: now the player's choice")
+fire(v.right)
+check(v.review.addon.body:GetText():find("your choice", 1, true), "#51: the Review step says so")
+check(not v.review.addon.body:GetText():find("Bugsy's reading", 1, true), "#51: no longer Bugsy's reading")
+ReportUI.Back()
+
 -- A manual report: the player chooses; nothing is picked for them.
 ReportUI.OpenManual()
 dr = UI.state.draft

@@ -241,7 +241,15 @@ end
 function M.SetDraft(d, key, value)
     if not M.DRAFT_KEYS[key] then return false end
     if value == "" then value = nil end
-    if d[key] == value then return true end
+    if d[key] == value then
+        -- picking the prefilled addon is a choice too (#51): it stops being Bugsy's guess
+        if key == "addon" and d.guess and value ~= nil then
+            d.guess = false
+            d.version = d.version + 1
+            d.rendered = nil
+        end
+        return true
+    end
     d[key] = value
     if key == "addon" then d.guess = false end
     d.version = d.version + 1
@@ -260,6 +268,8 @@ function M.Render(d)
     local answers = {
         description = d.description, expected = d.expected, steps = d.steps,
         noVisibleProblem = (d.mode == "problem" and d.noVisible) or nil, addon = d.addon,
+        -- who picked it (#51): Bugsy's preselection the player never changed, or the player
+        addonSource = d.addon and (d.guess and d.guessHow or "player") or nil,
     }
     local r
     if d.mode == "problem" then
