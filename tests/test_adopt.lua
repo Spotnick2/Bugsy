@@ -216,7 +216,7 @@ local evidence = { "heuristic: first addon frame from the top of the stack", big
 for i = 1, 14 do evidence[#evidence + 1] = "e" .. i end
 t.problems.p001.attribution = { extra = big, wide = wide, inStack = frames,
     named = { addon = "A", source = "ADDON_ACTION", blob = big },
-    suspect = { addon = "A", confidence = "medium", evidence = evidence, wide = wide, nested = { deep = big } } }
+    suspect = { addon = "A", confidence = "medium", evidence = evidence, wide = wide, nested = { deep = big }, from = big } }
 local nsA = loadAddon({ db = t })
 local a = nsA.Store.Get("p001").attribution
 eq(a.extra, nil, "an extra key on the attribution is not kept")
@@ -224,6 +224,7 @@ eq(a.wide, nil, "nor a wide table")
 eq(a.named.blob, nil, "named keeps addon and source only")
 check(a.named.addon == "A" and a.named.source == "ADDON_ACTION", "and keeps them")
 check(a.suspect.wide == nil and a.suspect.nested == nil, "suspect keeps its own fields only")
+eq(a.suspect.from, nil, "a `from` other than \"named\" is not kept (#51's one value)")
 check(a.suspect.addon == "A" and a.suspect.confidence == "medium", "and keeps them")
 eq(#a.suspect.evidence, 10, "its evidence to ten lines")
 eq(a.suspect.evidence[2], "e1", "an overlong evidence line dropped")
@@ -239,6 +240,54 @@ eq(fitted.attribution.suspect.addon, "A", "the attribution is reported")
 local bad = history(1)
 bad.problems.p001.attribution = { named = { addon = { "not a string" }, source = "x" }, inStack = {} }
 eq(nsA.Store.adopt(bad).problems.p001.attribution, nil, "a damaged named drops the attribution, as before")
+
+-- #79's provenance survives the rebuild (Codex on #80): a stackless blocked action named by
+-- WoW (suspect.from = "named") and an error whose suspect Bugsy inferred from the stack read
+-- and render the same after a reload.
+WoW.reset()
+local nsP = loadAddon()
+nsP.Store.MAX_NEW_PER_SESSION = math.huge
+WoW.stack = "[C]: in function 'Hide'\n[C]: ?"
+WoW.fire("ADDON_ACTION_BLOCKED", "OtherAddon", "Hide()")
+WoW.stack = nil
+nsP.Store.record({ kind = "error", tier = "full", provider = "native", stackOrigin = "error", at = WoW.clock,
+    message = "Interface/AddOns/TestAddon/Core.lua:9: inferred", stack = stackAt("TestAddon", "Core.lua", 9) })
+WoW.advance(0)
+local namedId, inferredId
+for _, q in ipairs(nsP.Store.List("all", true)) do
+    if q.kind == "blocked" then namedId = q.id elseif q.title:find("inferred", 1, true) then inferredId = q.id end
+end
+check(namedId and inferredId, "#79 on reload: a named and an inferred problem")
+eq(nsP.Store.Get(namedId).attribution.suspect.from, "named", "#79 on reload: the stackless one is named by WoW")
+eq(nsP.Store.Get(inferredId).attribution.suspect.from, nil, "#79 on reload: the inferred one is Bugsy's reading")
+-- what a player and an author see: the window's reading, the short text, the Markdown's
+-- addon line and the JSON's attribution and addonSource (ids and times masked)
+local function seen(nsX, id)
+    local q = nsX.Store.Get(id)
+    local name, how = nsX.Model.AddonOf(q)
+    local out = nsX.Model.Render(nsX.Model.NewDraft("problem", id))
+    local r = nsX.Report.ForProblem(q)
+    local function mask(s) return (tostring(s):gsub("BGY%-[%x%-]+", "BGY"):gsub("%d%d%d%d%-%d%d%-%d%d %d%d:%d%d UTC", "T")) end
+    return { reading = tostring(name) .. "/" .. tostring(how), short = mask(out.short),
+        subject = table.concat({ nsX.Report.Subject(r) }, "/"),
+        attribution = nsX.Json.encode(r.attribution), source = out.json:match('"addonSource":"(%a+)"') }
+end
+local before = { named = seen(nsP, namedId), inferred = seen(nsP, inferredId) }
+eq(before.named.reading, "OtherAddon/named", "#79 on reload: before, the window says WoW named it")
+check(before.named.short:find("(named by WoW)", 1, true), "#79 on reload: before, so does the short text")
+eq(before.inferred.reading, "TestAddon/suspect", "#79 on reload: before, the inferred one appears involved")
+eq(before.named.source, "named", "#79 on reload: before, the JSON's addonSource is named")
+eq(before.inferred.source, "suspect", "#79 on reload: and suspect for the inferred one")
+local savedP = BugsyDB
+WoW.reset()
+local nsQ = loadAddon({ db = savedP })
+for _, which in ipairs({ "named", "inferred" }) do
+    local after = seen(nsQ, which == "named" and namedId or inferredId)
+    for _, k in ipairs({ "reading", "subject", "attribution", "source", "short" }) do
+        eq(after[k], before[which][k], "#79 on reload: the " .. which .. " problem's " .. k .. " is unchanged")
+    end
+end
+eq(nsQ.Store.Get(namedId).attribution.suspect.from, "named", "#79 on reload: from = named kept")
 
 -- The repaired history after a reload ------------------------------------------------------
 WoW.reset()
