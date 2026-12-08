@@ -73,7 +73,9 @@ adversarial review (Codex via `/codex-consult`; Fable as a second, independent p
   `WAGO_API_TOKEN` repo secret, set from the owner's secrets file).
 
 The tag's `## vX.Y.Z` section of `CHANGELOG.md` is the notes. `README.curseforge.md` is
-untracked: the owner pastes it into CurseForge and Wago's Description tab. A release tag updates
+tracked since v1.0.0 (never shipped: `.pkgmeta` ignores it, the deploy copies only what the TOC
+lists): a presentation page linking to `README.md`, which the owner pastes into CurseForge and
+Wago's Description tab (RELEASING.md §1). A release tag updates
 both READMEs in its prep PR (RELEASING.md §3).
 
 ## Consulting Codex

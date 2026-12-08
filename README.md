@@ -9,10 +9,12 @@ and its viewer.
 ## What it does
 
 - **Catches** Lua errors, warnings and blocked actions from the moment it loads, quietly: one chat
-  line and a short sound when a new problem shows up. It never opens a window by itself.
+  line and a short sound when a new problem shows up. The line ends with **[View]**, which opens
+  Bugsy on that problem. It never opens a window by itself.
 - **Shows which addon appears involved** in each problem, with the addon's icon, how often it
   happened and when. Bugsy says how sure it is ("cause unconfirmed"), and keeps what WoW named,
-  the addons in the stack and its own reading apart.
+  the addons in the stack and its own reading apart. A report says whether the addon is Bugsy's
+  reading or your own choice.
 - **After a patch day**, marks an addon made for an older version of the game as out of date, and
   suggests turning it off in the AddOns list until it's updated. Bugsy never turns anything off
   itself.
@@ -20,7 +22,11 @@ and its viewer.
   GitHub issue or as a short text for a CurseForge comment (JSON too). Bugsy never sends anything
   anywhere.
 - **Report a problem** that showed no error at all (an empty tab, a failed sync): a guided report
-  in three steps, with a searchable addon picker and your game and addon versions added.
+  in three steps, with a searchable addon picker and your game and addon versions added. Bugsy is
+  in the list too, for a problem with Bugsy itself.
+- **Two looks**, WoW Forever and Pearl Glass. Pearl needs a Glass addon loaded, and Bugsy follows
+  Glass UI's look when it's there. The window keeps its place, size, search and your report when
+  you switch.
 
 ![Report a problem, in the WoW Forever look](https://raw.githubusercontent.com/Spotnick2/Bugsy/main/docs/screenshots/report.png)
 
@@ -33,6 +39,7 @@ the problems, This session or History, with a search; the right one shows the se
 |---|---|
 | `/bugsy` | Open or close the window |
 | `/bugsy report` | Report a problem that showed no error |
+| `/bugsy help` | List the commands |
 | `/bugsy status` | How Bugsy is catching errors, and anything that limits it |
 | `/bugsy options` | Bugsy's page in Options > AddOns, with every setting |
 | `/bugsy look forever\|pearl\|follow` | The window's look: WoW Forever, Pearl Glass, or Glass UI's |
@@ -59,19 +66,23 @@ the problems, This session or History, with a search; the right one shows the se
 - **Blizzard's blocked-action popup is hidden**, and with it its Disable button: turn an addon off
   in the AddOns list instead, or bring the popups back with `/bugsy popups show`.
 - **Bugsy keeps up to 300 problems**, the oldest making room for new ones, and adds at most 150
-  new ones a session: past that, new errors are only counted.
+  new ones a session: past that, new errors are only counted. A history saved by an older or
+  damaged copy is held to the same limits when it loads.
 - **Local variables are off by default**: they can contain names and messages.
 
 ## Privacy
 
-Everything stays on your computer. A report replaces your own character and realm names. It
-can't remove other players' names that an error message may contain, so the report shows you
-everything before you copy it.
+Everything stays on your computer. A report replaces the names of your characters: each one
+you've played with Bugsy, so an error caught on one and reported from another is covered too.
+Realm names are replaced when the game still gives them; it hides them since a November 2026
+hotfix, so the report says a realm name can remain. A report can't remove other players' names
+that an error message may contain, so it shows you everything before you copy it.
 
 ## Bug reports
 
 On [GitHub](https://github.com/Spotnick2/Bugsy/issues), or in a comment on Bugsy's CurseForge
-page. Bugsy's own Copy for a bug report works for Bugsy too.
+page. Bugsy's own Copy for a bug report works for Bugsy too: an error in Bugsy's own code is
+attributed to Bugsy, and its report points to Bugsy's GitHub page.
 
 ## For developers
 

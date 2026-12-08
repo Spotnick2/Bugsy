@@ -15,5 +15,3 @@ __pycache__/
 # Embedded libraries: fetched by the packager (.pkgmeta externals), copied by Tools/deploy.ps1.
 Libs/
 
-# The CurseForge description: kept beside README.md, pasted into CurseForge by hand.
-README.curseforge.md
