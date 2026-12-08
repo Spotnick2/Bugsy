@@ -18,10 +18,13 @@ ns.Model = M
 -- A problem's addon
 ------------------------------------------------------------
 
--- The addon a problem points at: name, how ("suspect" | "named"), confidence; or nil.
+-- The addon a problem points at: name, how ("suspect" | "named"), confidence; or nil. A
+-- suspect made from the game's naming alone (no addon frame) is "named" (#51).
 function M.AddonOf(p)
     local a = p and p.attribution
-    if a and a.suspect and a.suspect.addon then return a.suspect.addon, "suspect", a.suspect.confidence end
+    if a and a.suspect and a.suspect.addon then
+        return a.suspect.addon, a.suspect.from == "named" and "named" or "suspect", a.suspect.confidence
+    end
     if a and a.named and a.named.addon then return a.named.addon, "named" end
     return nil
 end
@@ -232,18 +235,37 @@ M.DRAFT_KEYS = { addon = true, description = true, expected = true, steps = true
 function M.NewDraft(mode, problemId)
     local d = { mode = mode, problemId = problemId, step = 1, version = 0, format = "markdown" }
     if mode == "problem" then
-        local p = ns.Store.Get(problemId)
-        local name, how, confidence = M.AddonOf(p)
-        d.addon, d.guess, d.guessHow, d.guessConfidence = name, name ~= nil, how, confidence
+        -- guess: the addon is Bugsy's to fill in until the player picks one (an empty
+        -- preselection included: Bugsy couldn't tell yet)
+        d.guess = true
+        M.Preselect(d, ns.Store.Get(problemId))
     end
     return d
+end
+
+-- Bugsy's preselection, from the problem `p` as it is now. A repeat through another addon
+-- can change the problem's attribution (the same group, a new suspect); the report attaches
+-- the attribution as it is when it is rendered, so the preselection is read again then, from
+-- the same problem (#51). The player's own pick is never changed.
+function M.Preselect(d, p)
+    if not d.guess then return end
+    local name, how, confidence = M.AddonOf(p)
+    d.addon, d.guessHow, d.guessConfidence = name, how, confidence
 end
 
 -- Changes one answer; any change makes the rendered report stale.
 function M.SetDraft(d, key, value)
     if not M.DRAFT_KEYS[key] then return false end
     if value == "" then value = nil end
-    if d[key] == value then return true end
+    if d[key] == value then
+        -- picking the prefilled addon is a choice too (#51): it stops being Bugsy's guess
+        if key == "addon" and d.guess and value ~= nil then
+            d.guess = false
+            d.version = d.version + 1
+            d.rendered = nil
+        end
+        return true
+    end
     d[key] = value
     if key == "addon" then d.guess = false end
     d.version = d.version + 1
@@ -259,17 +281,23 @@ end
 -- them: it is in the next render, when an answer changes or the report is prepared again.
 function M.Render(d)
     if d.rendered and d.rendered.version == d.version then return d.rendered end
+    local p = d.mode == "problem" and ns.Store.Get(d.problemId)
+    if d.mode == "problem" and not p then
+        d.rendered = { version = d.version, error = L["This problem was cleared."] }
+        return d.rendered
+    end
+    -- Bugsy's preselection from the attribution this report attaches (#51): the heading, the
+    -- short text, the destination and the Review step's summary name the same addon as
+    -- Involved. Read here, not on a cached render, so they never come from two snapshots.
+    if p then M.Preselect(d, p) end
     local answers = {
         description = d.description, expected = d.expected, steps = d.steps,
         noVisibleProblem = (d.mode == "problem" and d.noVisible) or nil, addon = d.addon,
+        -- who picked it (#51): Bugsy's preselection the player never changed, or the player
+        addonSource = d.addon and (d.guess and d.guessHow or "player") or nil,
     }
     local r
-    if d.mode == "problem" then
-        local p = ns.Store.Get(d.problemId)
-        if not p then
-            d.rendered = { version = d.version, error = L["This problem was cleared."] }
-            return d.rendered
-        end
+    if p then
         r = ns.Report.ForProblem(p, answers)
     else
         r = ns.Report.Manual(d.addon, answers)

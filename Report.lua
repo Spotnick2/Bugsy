@@ -119,15 +119,34 @@ end
 -- The player's answers. `description` is the window's one "Describe the problem" field
 -- (#28); `doing` and `happened` stay readable for older callers. `addon` is the addon the
 -- player chose (or kept) in the report flow: their reading, kept apart from Bugsy's
--- attribution, which the report keeps as it is.
+-- attribution, which the report keeps as it is. `addonSource` says who picked it (#51):
+-- "player", or Bugsy's preselection the player left as it was ("suspect" | "named"). An
+-- addon given without a source is the player's, as it always was for older callers.
+local ADDON_SOURCES = { player = true, suspect = true, named = true }
 local function playerSection(answers)
     answers = answers or {}
+    local addon = type(answers.addon) == "string" and Context.capped(answers.addon, Context.NAME_MAX) or nil
     return {
         description = answer(answers.description),
         doing = answer(answers.doing), happened = answer(answers.happened), expected = answer(answers.expected),
         steps = answer(answers.steps), noVisibleProblem = answers.noVisibleProblem == true or nil,
-        addon = type(answers.addon) == "string" and Context.capped(answers.addon, Context.NAME_MAX) or nil,
+        addon = addon,
+        addonSource = addon and (ADDON_SOURCES[answers.addonSource] and answers.addonSource or "player") or nil,
     }
+end
+
+-- The addon a report is about, and how it was picked: "player" (chosen in the report flow,
+-- or a manual report's addon), "suspect" / "named" (Bugsy's reading, not changed by the
+-- player), or nil when the report only has an installed addon to go by. The Markdown
+-- heading, the short text and the destination all follow it (#51).
+function Report.Subject(r)
+    local pl, a, p = r.player or {}, r.attribution or {}, r.problem or {}
+    if p.kind == "manual" and type(p.addon) == "string" then return p.addon, "player" end
+    if pl.addon then return pl.addon, pl.addonSource or "player" end
+    if a.suspect and a.suspect.addon then return a.suspect.addon, a.suspect.from == "named" and "named" or "suspect" end
+    if a.named and a.named.addon then return a.named.addon, "named" end
+    local first = r.addons and r.addons[1]
+    return first and first.name or nil, nil
 end
 
 local function baseReport()
@@ -189,10 +208,11 @@ function Report.ForProblem(p, answers)
     local names = {}
     for _, a in ipairs(p.addons or {}) do names[#names + 1] = a.name end
     r.addons = addonsSection(names)
-    local suspect = r.attribution.suspect and r.attribution.suspect.addon
     r.player = playerSection(answers)
-    -- where to report: the addon the player chose, else Bugsy's suspect (#28)
-    r.destination = destinationFor(r.player.addon or suspect)
+    -- where to report: the addon the report is about (#28, #51): the player's choice, else
+    -- Bugsy's reading; not an addon only listed as installed
+    local subject, how = Report.Subject(r)
+    r.destination = destinationFor(how and subject or nil)
     if r.player.addon then
         local seen
         for _, n in ipairs(names) do if n == r.player.addon then seen = true end end
@@ -341,13 +361,13 @@ Report.REDACT_SHAPE = {
     attribution = {
         named = { addon = "text", source = "fixed" },
         inStack = { ["#"] = { folder = "text", library = "text", host = "text" } },
-        suspect = { addon = "text", library = "text", confidence = "fixed", evidence = TEXTS },
+        suspect = { addon = "text", library = "text", confidence = "fixed", evidence = TEXTS, from = "fixed" },
     },
     addons = { ["#"] = { name = "text", title = "text", version = "text", release = "text", commit = "text",
         loaded = "fixed", registered = "fixed" } },
     destination = { known = "fixed", url = "url", urlWithheld = "fixed", instructions = "text", source = "fixed" },
     player = { description = FIELD, doing = FIELD, happened = FIELD, expected = FIELD, steps = FIELD,
-        noVisibleProblem = "fixed", addon = "text" },
+        noVisibleProblem = "fixed", addon = "text", addonSource = "fixed" },
     explanations = { ["#"] = { id = "fixed", rev = "fixed", builds = { min = "fixed", max = "fixed" },
         confidence = "fixed", summary = "text", investigate = "text", ref = "fixed", evidence = TEXTS,
         noise = "fixed" } },
@@ -557,8 +577,20 @@ local function minimal(r)
             elapsedMs = n(fw.elapsedMs), windowMs = n(fw.windowMs), thresholdMs = n(fw.thresholdMs),
             skipped = n(fw.skipped), timingUnavailable = n(fw.timingUnavailable) }
     end
+    -- the addon the report is about, and who picked it (#51): the minimal report's heading and
+    -- short text name the same addon as the full one, not the first installed
+    local pl, a = r.player or {}, r.attribution or {}
+    local player = pl.addon and { addon = s(pl.addon, 64), addonSource = s(pl.addonSource, 16) } or nil
+    local attribution
+    if a.suspect or a.named then
+        attribution = {
+            suspect = a.suspect and { addon = s(a.suspect.addon, 64), confidence = s(a.suspect.confidence, 16),
+                from = a.suspect.from == "named" and "named" or nil } or nil,
+            named = a.named and { addon = s(a.named.addon, 64), source = s(a.named.source, 16) } or nil,
+        }
+    end
     return {
-        capture = capture,
+        capture = capture, player = player, attribution = attribution,
         schema = Report.SCHEMA, reportId = Context.capped(r.reportId, 24), createdAt = n(r.createdAt),
         client = { version = Context.capped(r.client and r.client.version, 16),
             build = Context.capped(r.client and r.client.build, 16),
@@ -666,13 +698,16 @@ function Report.Markdown(r)
     local L = {}
     local function add(s) L[#L + 1] = s end
     local p, c = r.problem or {}, r.client or {}
-    local first = r.addons and r.addons[1]
-    -- the heading names the addon only: its installed version may not be the one the
-    -- evidence came from (each occurrence says which versions it was captured with)
-    local who = first and first.name or "Unknown addon"
+    -- the heading names the addon the report is about (#51), as the short text and the
+    -- destination do; the addon only: its installed version may not be the one the evidence
+    -- came from (each occurrence says which versions it was captured with)
+    local subject = Report.Subject(r)
+    local who = subject or "Unknown addon"
     add("## Bugsy report " .. tostring(r.reportId))
     if p.kind == "manual" then
-        add("**" .. who .. " " .. (first and first.version or "?") .. "** · reported by the player · " .. when(r.createdAt))
+        local version
+        for _, ad in ipairs(r.addons or {}) do if ad.name == subject then version = ad.version end end
+        add("**" .. who .. " " .. (version or "?") .. "** · reported by the player · " .. when(r.createdAt))
     else
         add(format("**%s** · %s · %s%d time%s · first %s, last %s", who, tostring(p.kind),
             p.countIncomplete and "at least " or "", p.count or 0, (p.count == 1) and "" or "s",
@@ -699,9 +734,10 @@ function Report.Markdown(r)
     end
     add("")
     local pl = r.player or {}
-    -- A corrected addon is an answer on its own, even with every text left blank (Codex, #30).
-    local corrected = pl.addon and p.kind ~= "manual"
-        and not (r.attribution and r.attribution.suspect and r.attribution.suspect.addon == pl.addon)
+    -- An addon the player picked is an answer on its own, even with every text left blank
+    -- (Codex, #30), whether it changes Bugsy's reading or confirms it; Bugsy's preselection
+    -- the player left as it was is not theirs, and stays in "Involved" (#51).
+    local corrected = pl.addon and p.kind ~= "manual" and (pl.addonSource or "player") == "player"
     if pl.description or pl.doing or pl.happened or pl.expected or pl.steps or pl.noVisibleProblem or corrected then
         add("### What the player saw")
         if pl.noVisibleProblem then add("- No visible problem noticed.") end
@@ -813,14 +849,22 @@ function Report.Short(r)
     local pl = r.player or {}
     local versions = {}
     for _, ad in ipairs(r.addons or {}) do versions[ad.name] = ad.version end
-    local who = pl.addon or (a.suspect and a.suspect.addon) or (r.addons and r.addons[1] and r.addons[1].name)
+    local who, source = Report.Subject(r)   -- as the Markdown heading and the destination (#51)
     -- The evidence is the latest occurrence: its versions are the ones it was captured with,
     -- which a later update doesn't change (as the Markdown keeps them apart; Codex, #30).
     local o = p.kind ~= "manual" and r.occurrences and r.occurrences[#r.occurrences] or nil
     add("Bug report from Bugsy: " .. (p.kind == "manual" and "reported by the player" or tostring(p.title)))
     if who then
-        local how = pl.addon and (p.kind == "manual" and "" or " (the player's choice)")
-            or (a.suspect and (" (appears involved, " .. tostring(a.suspect.confidence) .. " confidence)") or "")
+        -- who picked it: the player, or Bugsy's reading the player left as it was (#51)
+        local how = ""
+        if source == "player" then
+            how = p.kind == "manual" and "" or " (the player's choice)"
+        elseif source == "suspect" then
+            local conf = a.suspect and a.suspect.addon == who and a.suspect.confidence
+            how = conf and (" (appears involved, " .. tostring(conf) .. " confidence)") or " (appears involved)"
+        elseif source == "named" then
+            how = " (named by WoW)"
+        end
         local captured = o and type(o.versions) == "table" and type(o.versions[who]) == "string" and o.versions[who]
         local now = versions[who]
         if captured then

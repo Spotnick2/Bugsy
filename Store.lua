@@ -224,8 +224,9 @@ local function cleanAttribution(a)
             or not optStr(suspect.library, 200) then
             return nil
         end
+        -- `from` (#51): the one value it has, "named" (the game's naming is all there is)
         out.suspect = { addon = suspect.addon, confidence = suspect.confidence, library = suspect.library,
-            evidence = cleanList(suspect.evidence, 10, str) }
+            from = suspect.from == "named" and "named" or nil, evidence = cleanList(suspect.evidence, 10, str) }
     end
     out.inStack = cleanList(a.inStack, 20, function(f)
         if type(f) == "table" and isStr(f.folder, 200) and optStr(f.library, 200) and optStr(f.host, 200) then
