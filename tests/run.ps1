@@ -37,4 +37,38 @@ if ($IsWindows) {
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot "test_deploy.ps1")
     if ($LASTEXITCODE -ne 0) { $code = 1 }
 }
+
+# The release job's publishing step against a fake gh (#48). It needs bash 4, jq, node and
+# Python; on Windows, Git's bash (a bare `bash` can be WSL's). CI runs it as its own step.
+$bash = "bash"
+if ($IsWindows) {
+    # git.exe is in Git\cmd or Git\mingw64\bin, depending on the PATH: look up for usr\bin\bash.exe
+    $bash = $null
+    $git = (Get-Command git -ErrorAction SilentlyContinue).Source
+    $dir = if ($git) { Split-Path $git } else { $null }
+    while ($dir -and -not $bash) {
+        $try = Join-Path $dir "usr\bin\bash.exe"
+        if (Test-Path -LiteralPath $try) { $bash = $try }
+        $dir = Split-Path $dir
+    }
+}
+$ran = $false
+if ($bash -and (Get-Command $bash -ErrorAction SilentlyContinue)) {
+    $path = $env:PATH
+    # Git's bash finds its coreutils (mktemp, grep...) in its own folder, not always on the PATH
+    if ($IsWindows) { $env:PATH = (Split-Path $bash) + [IO.Path]::PathSeparator + $path }
+    try {
+        # Every tool the fixture needs, checked by the fixture itself in the bash that runs it
+        # (--deps: a Python 3 that runs, not only a name that resolves; Codex on #76). A
+        # missing one skips the fixture instead of failing the run.
+        $fixture = Join-Path $PSScriptRoot "test_release_job.sh"
+        & $bash $fixture --deps > $null 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            $ran = $true
+            & $bash $fixture
+            if ($LASTEXITCODE -ne 0) { $code = 1 }
+        }
+    } finally { $env:PATH = $path }
+}
+if (-not $ran) { Write-Host "test_release_job: skipped (needs Git's bash, jq, node and Python)" }
 exit $code
