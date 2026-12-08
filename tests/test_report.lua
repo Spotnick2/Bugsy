@@ -413,6 +413,103 @@ eq(words.text, "<player>'s HookScript failed in hook; <player>'s bag; <player> a
     "whole names only; a full name before its parts")
 check(#ns.Store.db().characters >= 3, "the account's list holds the characters seen")
 
+-- #44: the schema's keys, identifiers and fixed texts stay; evidence and data keys are replaced.
+-- Synthetic names: "Seen" (in firstSeen/lastSeen), the report id's own suffix, "Bugsy" (the
+-- generator, the privacy note), "Error" (the note's first word), "native" (the capture mode),
+-- "observed" (a schema key), "trimmed" and "off" (markers' reasons).
+local schemaR = Report.ForProblem(problemTitled("lost a bag"))
+local idSuffix = schemaR.reportId:match("%-(%x+)$")
+local idBefore, noteBefore, sigBefore = schemaR.reportId, schemaR.privacy.note, schemaR.problem.groupSignature
+schemaR.occurrences[1].message = "Seen and Bugsy saw " .. idSuffix
+schemaR.occurrences[1].context = { observed = "drain", values = { Seen = { Seen = 1, ["<player>"] = 2, note = "Seen" } } }
+schemaR.problem.versions = { Seen = { ["1.0-Seen"] = 3 } }
+schemaR.capture.mode = "native"
+schemaR.occurrences[1].breadcrumbs = { unavailable = true, reason = "trimmed" }
+schemaR.occurrences[1].locals = { unavailable = true, reason = "off" }
+schemaR.attribution.unknownField = { Seen = "Seen" }       -- a field the schema doesn't list: data
+local kinds = Report.Redact(schemaR, { { full = "Seen" }, { full = idSuffix }, { full = "Bugsy" }, { full = "Error" },
+    { full = "native" }, { full = "drain" }, { full = "observed" }, { full = "trimmed" }, { full = "off" } })
+eq(kinds[1], "player-name", "#44: names were replaced")
+eq(schemaR.reportId, idBefore, "#44: the report id keeps its suffix")
+eq(schemaR.problem.groupSignature, sigBefore, "#44: the signature stays")
+eq(schemaR.generator.addon, "Bugsy", "#44: the generator stays")
+eq(schemaR.privacy.note, noteBefore, "#44: Bugsy's own note stays")
+eq(schemaR.capture.mode, "native", "#44: a fixed vocabulary stays")
+eq(schemaR.occurrences[1].context.observed, "drain", "#44: a schema key and its fixed value stay")
+eq(schemaR.occurrences[1].breadcrumbs.reason, "trimmed", "#44: a marker's reason stays")
+eq(schemaR.occurrences[1].locals.reason, "off", "#44: in a field's marker too")
+eq(schemaR.occurrences[1].message, "<player> and <player> saw <player>", "#44: the evidence is still replaced")
+local vals = schemaR.occurrences[1].context.values
+check(vals.Seen == nil and type(vals["<player>"]) == "table", "#44: a data map's key is replaced (an addon)")
+local inner = vals["<player>"]
+check(inner.Seen == nil and inner["<player>"] ~= nil and inner["<player>#2"] ~= nil, "#44: an author's key too, a collision gets #2")
+eq(inner.note, "<player>", "#44: and its values")
+check(schemaR.problem.versions["<player>"] and schemaR.problem.versions["<player>"]["1.0-<player>"] == 3,
+    "#44: the versions map: addon and version keys replaced")
+eq(schemaR.attribution.unknownField["<player>"], "<player>", "#44: an unlisted field is redacted as data")
+local schemaJson, schemaFit = Report.Fit(schemaR)
+local sj = parseJson(schemaJson)
+check(sj.problem.firstSeen and sj.problem.lastSeen, "#44: the JSON keeps firstSeen and lastSeen")
+check(not schemaJson:find("first<player>", 1, true), "#44: no schema key is renamed")
+eq(sj.reportId, idBefore, "#44: the JSON's report id")
+local schemaMd = Report.Markdown(schemaFit)
+check(schemaMd:find("## Bugsy report " .. idBefore, 1, true), "#44: the Markdown names the report id")
+check(schemaMd:find(" first 20%d%d%-") and schemaMd:find(", last 20%d%d%-"), "#44: the Markdown reads both dates")
+
+-- #44: a destination with the player's name in it (an author testing their own addon): the
+-- report leaves the link out instead of a broken one; the window still shows it as given.
+local website = WoW.addons[1].meta["X-Website"]
+WoW.addons[1].meta["X-Website"] = "https://github.com/Dara/TestAddon"
+local destDraft = Model.NewDraft("problem", problemTitled("lost a bag").id)
+local destOut = Model.Render(destDraft)
+local dj = parseJson(destOut.json)
+eq(dj.destination.url, nil, "#44: the JSON leaves the link out")
+eq(dj.destination.urlWithheld, true, "#44: and says it did")
+eq(dj.destination.known, true, "#44: the destination is still known")
+check(not destOut.json:find("github.com/<player>", 1, true) and not destOut.json:find("github.com/Dara", 1, true),
+    "#44: neither a broken link nor the name")
+eq(destOut.destination.url, "https://github.com/Dara/TestAddon", "#44: the window gets the link as the addon gives it")
+WoW.addons[1].meta["X-Website"] = "https://example.org/testaddon"
+local plainOut = Model.Render(Model.NewDraft("problem", problemTitled("lost a bag").id))
+eq(parseJson(plainOut.json).destination.url, "https://example.org/testaddon", "#44: a link without a name stays")
+eq(parseJson(plainOut.json).destination.urlWithheld, nil, "#44: and isn't said withheld")
+WoW.addons[1].meta["X-Website"] = website
+
+-- #44: the shape lists every field a built report holds, so none is treated as data by mistake.
+local function unlisted(t, node, path, out)
+    for k, v in pairs(t) do
+        local rule = node[k] or (type(k) == "number" and node["#"]) or nil
+        if rule == nil then out[#out + 1] = path .. "." .. tostring(k)
+        elseif type(v) == "table" and type(rule) == "table" and next(rule) ~= nil then
+            unlisted(v, rule, path .. "." .. tostring(k), out)
+        end
+    end
+    return out
+end
+local fullR = Report.ForProblem(problemTitled("lost a bag"), { description = "d", expected = "e", steps = "s",
+    noVisibleProblem = true, addon = "TestAddon" })
+fullR.occurrences[1].breadcrumbs = { frozenAt = "error", fromSeq = 1, toSeq = 2, lost = 0,
+    items = { { seq = 1, at = 1, addon = "TestAddon", text = "t", data = { k = 1 } } } }
+fullR.occurrences[1].context = { observed = "drain", changedSinceError = false, values = { TestAddon = { k = 1 } } }
+fullR.occurrences[1].event = { name = "ADDON_ACTION_BLOCKED", addon = "TestAddon", func = "f" }
+fullR.occurrences[1].handled = { reporter = "TestAddon", operation = "o" }
+fullR.occurrences[1].message = { text = "m", truncated = true, originalLength = 9 }
+fullR.explanations = { { id = "x", rev = 1, builds = { min = 1, max = 2 }, confidence = "low", summary = "s",
+    investigate = "i", ref = "r", evidence = { "e" }, noise = true } }
+fullR.capture.health = ns.Capture.healthSnapshot() or { pause = { status = "suspected", evidence = "burst", at = 1,
+    session = 1, observedCalls = 1, deliveredAfter = 0, noticeSeen = 0 } }
+fullR.capture.forward = { suspended = true, reason = "call", at = 1, elapsedMs = 1, windowMs = 1, thresholdMs = 1,
+    skipped = 0, timingUnavailable = 0 }
+Report.Redact(fullR, { { full = "Nobody" } })
+local _, fullFit = Report.Fit(fullR)
+eq(table.concat(unlisted(fullFit, Report.REDACT_SHAPE, "report", {}), ", "), "", "#44: every field of a report is in the shape")
+local manualR = Report.Manual("TestAddon", { description = "d" })
+eq(table.concat(unlisted(manualR, Report.REDACT_SHAPE, "manual", {}), ", "), "", "#44: and of a manual report")
+local _, minimalR = Report.Fit((function() local h = Report.ForProblem(problemTitled("lost a bag"))
+    h.attribution.suspect = nil; h.occurrences[1].message = string.rep("x", 200000); h.occurrences[1].messageDump = string.rep("x", 200000); return h end)())
+eq(minimalR.privacy.trimmed[1], "all evidence: report too large", "#44: (the minimal report)")
+eq(table.concat(unlisted(minimalR, Report.REDACT_SHAPE, "minimal", {}), ", "), "", "#44: and of the minimal report")
+
 -- Wording: nothing may say a report was sent or submitted.
 for _, file in ipairs(tocFiles()) do
     local f = io.open(file, "rb"); local src = f:read("*a"); f:close()

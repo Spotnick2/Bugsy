@@ -268,10 +268,14 @@ function M.Render(d)
     else
         r = ns.Report.Manual(d.addon, answers)
     end
+    -- The window shows the destination as the addon gives it (#44): it is for the player to
+    -- open, never in the copied text. Redacting would turn a link with their name in it into
+    -- a broken one; the report itself leaves such a link out.
+    local destination = ns.Report.copy(r.destination) or { known = false }
     local md, json, fitted = ns.Report.Render(r)
     -- what the copied texts hold: the fitted report's privacy, not the one before trimming (#43)
     local privacy = fitted and fitted.privacy or {}
-    local out = { version = d.version, destination = r.destination or { known = false },
+    local out = { version = d.version, destination = destination,
         localsIncluded = privacy.localsIncluded == true, redactions = r.privacy and r.privacy.redactions,
         characterUnknown = privacy.characterUnknown }   -- #42: older samples, their character unknown
     if not md then
