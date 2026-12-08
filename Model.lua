@@ -276,12 +276,16 @@ function M.Render(d)
     -- redaction, as the window shows the player's own data
     local attached = d.mode == "problem" and r.problem and { title = r.problem.title, count = r.problem.count,
         countIncomplete = r.problem.countIncomplete } or nil
+    -- The window shows the destination as the addon gives it (#44): it is for the player to
+    -- open, never in the copied text. Redacting would turn a link with their name in it into
+    -- a broken one; the report itself leaves such a link out.
+    local destination = ns.Report.copy(r.destination) or { known = false }
     local md, json, fitted = ns.Report.Render(r)
     -- what the copied texts attach (Codex on #72): the minimal fallback has no evidence
     if attached then attached.evidence = fitted ~= nil and not ns.Report.EvidenceLeftOut(fitted) end
     -- what the copied texts hold: the fitted report's privacy, not the one before trimming (#43)
     local privacy = fitted and fitted.privacy or {}
-    local out = { version = d.version, destination = r.destination or { known = false }, attached = attached,
+    local out = { version = d.version, destination = destination, attached = attached,
         localsIncluded = privacy.localsIncluded == true,
         characterUnknown = privacy.characterUnknown }   -- #42: older samples, their character unknown
     if not md then

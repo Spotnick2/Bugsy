@@ -277,9 +277,118 @@ local function substitutions(ids)
     return subs
 end
 
--- Replaces the player's own character and realm names in every string value and
--- string key (a key that collides gets "#2", "#3"...). Returns the list of kinds.
+-- What the walk may change, by the report's shape (REPORT-SCHEMA.md; #44). In a node, a listed
+-- key is a schema key: it is never renamed. Its value is
+--   "fixed": an identifier or a fixed vocabulary (ids, signatures, kinds, modes, reasons,
+--            Bugsy's own texts), kept as it is. None of them comes from the player's names, so
+--            keeping one reveals nothing;
+--   "text":  evidence, its names replaced;
+--   "url":   a link, never rewritten: one with a name in it is left out (see Redact);
+--   DATA:    a map whose keys are data (addon names, versions, an author's context keys): an
+--            empty node, so its keys and values are replaced, at any depth;
+--   a node:  a table of the schema, walked with that node.
+-- `["#"]` is the node for a list's entries. A key no node lists is not the schema's: it is
+-- treated as data, so a field added without updating this table is still redacted.
+local DATA = {}
+-- message, stack, locals, the player's answers: a string, a cut string or a marker
+local FIELD = { text = "text", truncated = "fixed", originalLength = "fixed", restricted = "fixed",
+    unavailable = "fixed", reason = "fixed", unsupported = "fixed" }
+local MARKER = { restricted = "fixed", unavailable = "fixed", reason = "fixed" }
+local function withMarker(node)
+    for k, v in pairs(MARKER) do node[k] = node[k] or v end
+    return node
+end
+local TEXTS = { ["#"] = "text" }
+Report.REDACT_SHAPE = {
+    schema = "fixed", reportId = "fixed", createdAt = "fixed",
+    generator = { addon = "fixed", version = "fixed", sigAlgo = "fixed", dbFormat = "fixed" },
+    source = { sourceId = "fixed", problemId = "fixed" },
+    client = { flavor = "fixed", version = "fixed", build = "fixed", interface = "fixed", locale = "fixed",
+        projectId = "fixed" },
+    capture = {
+        mode = "fixed", handlerChangesDropped = "fixed", localsEnabled = "fixed", limits = TEXTS,
+        handlerChanges = { ["#"] = { at = "fixed", afterAddon = "text", action = "fixed" } },
+        session = { suppressed = DATA, queueDropped = "fixed", passSuppressed = "fixed", forwardFailed = "fixed" },
+        lifetime = { evicted = "fixed" },
+        health = { pause = { status = "fixed", evidence = "fixed", at = "fixed", session = "fixed",
+            observedCalls = "fixed", deliveredAfter = "fixed", noticeSeen = "fixed" } },
+        forward = { suspended = "fixed", reason = "fixed", at = "fixed", elapsedMs = "fixed", windowMs = "fixed",
+            thresholdMs = "fixed", skipped = "fixed", timingUnavailable = "fixed" },
+    },
+    problem = {
+        id = "fixed", kind = "fixed", title = "text", count = "fixed", countIncomplete = "fixed",
+        unconfirmedRepeats = "fixed", firstSeen = "fixed", lastSeen = "fixed", firstSession = "fixed",
+        lastSession = "fixed", sessionCount = "fixed", recentSessions = { ["#"] = "fixed" },
+        callPaths = "fixed", callPathsMore = "fixed", versions = DATA, addonsOverflow = "fixed",
+        groupSignature = "fixed", messageKey = "fixed", muted = "fixed", restricted = "fixed",
+        noise = "fixed", sampledOut = "fixed", addon = "text",
+    },
+    occurrences = { ["#"] = {
+        at = "fixed", atApproximate = "fixed", uptime = "fixed", session = "fixed", build = "fixed",
+        provider = "fixed", entry = "fixed", tier = "fixed", stackOrigin = "fixed", observedAt = "fixed",
+        inCombat = "fixed", instanceType = "fixed", taintLog = "text",
+        message = FIELD, stack = FIELD, locals = FIELD,
+        exactSignature = "fixed", characterUnknown = "fixed", count = "fixed",
+        event = { name = "fixed", addon = "text", func = "text" },
+        handled = { reporter = "text", operation = "text" },
+        versions = DATA,
+        breadcrumbs = withMarker({ frozenAt = "fixed", fromSeq = "fixed", toSeq = "fixed", lost = "fixed",
+            items = { ["#"] = { seq = "fixed", at = "fixed", addon = "text", text = "text", data = DATA } } }),
+        context = withMarker({ observed = "fixed", changedSinceError = "fixed", values = DATA }),
+    } },
+    attribution = {
+        named = { addon = "text", source = "fixed" },
+        inStack = { ["#"] = { folder = "text", library = "text", host = "text" } },
+        suspect = { addon = "text", library = "text", confidence = "fixed", evidence = TEXTS },
+    },
+    addons = { ["#"] = { name = "text", title = "text", version = "text", release = "text", commit = "text",
+        loaded = "fixed", registered = "fixed" } },
+    destination = { known = "fixed", url = "url", urlWithheld = "fixed", instructions = "text", source = "fixed" },
+    player = { description = FIELD, doing = FIELD, happened = FIELD, expected = FIELD, steps = FIELD,
+        noVisibleProblem = "fixed", addon = "text" },
+    explanations = { ["#"] = { id = "fixed", rev = "fixed", builds = { min = "fixed", max = "fixed" },
+        confidence = "fixed", summary = "text", investigate = "text", ref = "fixed", evidence = TEXTS,
+        noise = "fixed" } },
+    privacy = { redactions = { ["#"] = "fixed" }, trimmed = { ["#"] = "fixed" }, localsIncluded = "fixed",
+        characterUnknown = "fixed", note = "fixed" },
+}
+
+-- Replaces the player's own character and realm names in the report's evidence: its text
+-- values, and the keys of its data maps (a key that collides gets "#2", "#3"...). The
+-- schema's own keys, identifiers and fixed vocabularies stay as they are (#44), by
+-- Report.REDACT_SHAPE. A link with a name in it is left out, never rewritten into
+-- a broken one: `urlWithheld = true` says so. Returns the list of kinds.
 -- `ids` is a list of identities ({ full, realm }); Redact(r, name, realm) still reads as one.
+-- Lower case for the names a character can have (Codex on #69): Lua 5.1's string.lower is
+-- byte-wise, ASCII only, so a name's UTF-8 capital (É, Ł, И) would never match its lower-case
+-- spelling in a link. Covers Latin-1 (U+00C0-U+00DE), Latin Extended-A (U+0100-U+017F) and
+-- Cyrillic (U+0400-U+042F); other bytes are left as they are.
+local function cp2(cp) return string.char(0xC0 + math.floor(cp / 64), 0x80 + cp % 64) end
+function Report.lowerName(s)
+    s = s:lower()
+    s = s:gsub("\195([\128-\158])", function(b)
+        local c = b:byte()
+        if c == 0x97 then return nil end                                -- ×
+        return "\195" .. string.char(c + 32)
+    end)
+    s = s:gsub("([\196\197])([\128-\191])", function(a, b)
+        local cp = (a:byte() - 0xC0) * 64 + (b:byte() - 0x80)
+        if cp == 0x178 then return "\195\191" end                       -- Ÿ -> ÿ
+        if (cp <= 0x137 and cp ~= 0x130 and cp % 2 == 0) or (cp >= 0x14A and cp <= 0x177 and cp % 2 == 0)
+            or (cp >= 0x139 and cp <= 0x148 and cp % 2 == 1) or (cp >= 0x179 and cp <= 0x17E and cp % 2 == 1) then
+            return cp2(cp + 1)
+        end
+        return nil
+    end)
+    s = s:gsub("\208([\128-\175])", function(b)
+        local c = b:byte()
+        if c < 0x90 then return "\209" .. string.char(c + 0x10) end     -- Ѐ-Џ -> ѐ-џ
+        if c < 0xA0 then return "\208" .. string.char(c + 0x20) end     -- А-П -> а-п
+        return "\209" .. string.char(c - 0x20)                          -- Р-Я -> р-я
+    end)
+    return s
+end
+
 function Report.Redact(r, ids, realm)
     if type(ids) == "string" or ids == nil then
         ids = type(ids) == "string" and { { full = ids, realm = type(realm) == "string" and realm or nil } }
@@ -295,17 +404,51 @@ function Report.Redact(r, ids, realm)
         end
         return s
     end
-    local function walk(t, depth)
+    -- A link names the player more ways than text does (Codex on #69): percent-encoded
+    -- (%C3%89lodie) and in any case (github.com/karuzo). It is checked as it is, decoded, and
+    -- lowercased (UTF-8 capitals included: Report.lowerName) against the lowercased names (a "+" for a space needs nothing: each word of a
+    -- name matches on its own). A false match only leaves
+    -- the link out of the report; the window still shows it.
+    local lowered = {}
+    for i, id in ipairs(ids) do
+        lowered[i] = { full = type(id.full) == "string" and Report.lowerName(id.full) or id.full,
+            realm = type(id.realm) == "string" and Report.lowerName(id.realm) or nil }
+    end
+    local lowerSubs = substitutions(lowered)
+    local function decode(s)
+        return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+    end
+    local function named(url)
+        for _, form in ipairs({ url, decode(url) }) do
+            if fix(form) ~= form then return true end
+            local low = Report.lowerName(form)
+            for _, sub in ipairs(lowerSubs) do
+                if low:find(sub[1]) then used[sub[3]] = true; return true end
+            end
+        end
+        return false
+    end
+    local function walk(t, node, depth)
         if depth > 12 then return end
-        local rename = {}
+        local rename, withheld = {}, {}
         for k, v in pairs(t) do
-            if type(v) == "string" then t[k] = fix(v)
-            elseif type(v) == "table" then walk(v, depth + 1) end
-            if type(k) == "string" then
+            -- the rule for this entry: nil when the table is data or the key isn't the schema's
+            local rule = node and (node[k] or (type(k) == "number" and node["#"])) or nil
+            if type(v) == "string" then
+                if rule == "url" then
+                    if named(v) then withheld[#withheld + 1] = k end
+                elseif rule ~= "fixed" then
+                    t[k] = fix(v)
+                end
+            elseif type(v) == "table" then
+                walk(v, type(rule) == "table" and rule or nil, depth + 1)
+            end
+            if type(k) == "string" and rule == nil then
                 local nk = fix(k)
                 if nk ~= k then rename[#rename + 1] = { k, nk } end
             end
         end
+        for _, k in ipairs(withheld) do t[k] = nil; t[k .. "Withheld"] = true end
         for _, kv in ipairs(rename) do
             local v = t[kv[1]]
             t[kv[1]] = nil
@@ -314,7 +457,7 @@ function Report.Redact(r, ids, realm)
             t[key] = v
         end
     end
-    if #subs > 0 then walk(r, 0) end
+    if #subs > 0 then walk(r, Report.REDACT_SHAPE, 0) end
     local list = {}
     for kind in pairs(used) do list[#list + 1] = kind end
     table.sort(list)

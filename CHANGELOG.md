@@ -40,6 +40,11 @@
 - **Errors caught while the game loads respect your local variables setting.** With local
   variables turned on, errors caught before Bugsy finished loading, and those read from another
   error collector at startup, still came without them. Now they follow your setting from the start.
+- **Replacing your names no longer changes a report's own fields.** A character named like a word
+  Bugsy writes itself, such as "Bugsy", had that word replaced too, in the report's header and its
+  privacy note. Now only the evidence is replaced: messages, stacks, addon names, your answers.
+  When the addon's web page has your name in it, the report leaves the link out instead of a
+  broken one. Bugsy's window still shows it, for you to open.
 - **A report's summary and its texts always agree.** If the error happened again while you
   reviewed a report, the summary counted it but the report text didn't. Now both show the report
   as prepared, and change together when you edit your answers. When a report is too large to
