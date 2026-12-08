@@ -842,23 +842,30 @@ function Report.Short(r)
     if c.build ~= nil then cl[#cl + 1] = " (" .. tostring(c.build) .. ")" end
     if c.locale ~= nil then cl[#cl + 1] = ", " .. tostring(c.locale) end
     add(table.concat(cl))
-    -- What this short version leaves to the full report (#58), from the same report the
-    -- Markdown and JSON are made of: the reader knows to ask for them.
+    -- What this short version leaves to the other formats (#58), from the same report they
+    -- are made of, each named where it really is (Codex on #72): the Markdown renders the first
+    -- and the latest occurrence (this text shows the latest), their locals and the
+    -- explanations; only the JSON has the occurrences between, addon context and breadcrumbs.
     if Report.EvidenceLeftOut(r) then
         add("Evidence: left out, the report was too large to include it.")
     else
-        local only, occ = {}, r.occurrences or {}
-        if #occ > 1 then only[#only + 1] = (#occ - 1) .. " earlier occurrence" .. (#occ > 2 and "s" or "") end
-        if anyLocals(occ) then only[#only + 1] = "local variables" end
+        -- (a manual report has one occurrence, without locals: only its context can show)
+        local both, json, occ = {}, {}, r.occurrences or {}
+        if #occ > 1 then both[#both + 1] = "the first occurrence" end
+        if #occ > 2 then json[#json + 1] = (#occ - 2) .. " more occurrence" .. (#occ > 3 and "s" or "") end
+        local shownLocals = #occ > 0 and (hasLocals(occ[1]) or hasLocals(occ[#occ]))
+        if shownLocals then both[#both + 1] = "local variables"
+        elseif anyLocals(occ) then json[#json + 1] = "local variables" end
+        if r.explanations and #r.explanations > 0 then both[#both + 1] = "Bugsy's possible explanation" end
         local ctx, crumbs
         for _, x in ipairs(occ) do
             if type(x.context) == "table" and x.context.values then ctx = true end
             if type(x.breadcrumbs) == "table" and x.breadcrumbs.items then crumbs = true end
         end
-        if ctx then only[#only + 1] = "addon context" end
-        if crumbs then only[#only + 1] = "breadcrumbs" end
-        if r.explanations and #r.explanations > 0 then only[#only + 1] = "Bugsy's possible explanation" end
-        if #only > 0 then add("Full report only: " .. concat(only, ", ") .. ".") end
+        if ctx then json[#json + 1] = "addon context" end
+        if crumbs then json[#json + 1] = "breadcrumbs" end
+        if #both > 0 then add("Also in the Markdown and JSON reports: " .. concat(both, ", ") .. ".") end
+        if #json > 0 then add("In the JSON report only: " .. concat(json, ", ") .. ".") end
     end
     if pl.noVisibleProblem then add("No visible problem noticed.") end
     if pl.description then add("What happened: " .. fieldText(pl.description)) end

@@ -564,17 +564,38 @@ shortR.occurrences[1].locals = "x = 1"
 shortR.occurrences[2].context = { observed = "drain", values = { TestAddon = { k = 1 } } }
 shortR.occurrences[3].breadcrumbs = { items = { { text = "t" } } }
 shortR.explanations = { { id = "x", rev = 1, confidence = "low", summary = "s", investigate = "i", evidence = {} } }
-check(Report.Short(shortR):find("Full report only: 2 earlier occurrences, local variables, addon context, "
-    .. "breadcrumbs, Bugsy's possible explanation.", 1, true), "#58: the short text names what only the full report has")
-shortR.occurrences = { Report.copy(o1), Report.copy(o1) }
+-- Each named where it is (Codex on #72): the Markdown has the first and latest occurrences,
+-- their locals and the explanation; the occurrences between, context and breadcrumbs are
+-- in the JSON only. Checked against the formats themselves.
+local s3 = Report.Short(shortR)
+check(s3:find("Also in the Markdown and JSON reports: the first occurrence, local variables, "
+    .. "Bugsy's possible explanation.", 1, true), "#58: what the Markdown has too: " .. s3)
+check(s3:find("In the JSON report only: 1 more occurrence, addon context, breadcrumbs.", 1, true), "#58: what only the JSON has")
+check(not s3:find("Full report", 1, true), "#58: no format left unnamed")
+local md3 = Report.Markdown(shortR)
+check(md3:find("first occurrence", 1, true) and md3:find("Locals:", 1, true) and md3:find("Possible explanation", 1, true),
+    "#58: the Markdown does have the first occurrence, its locals and the explanation")
+check(not md3:find("breadcrumbs", 1, true) and not md3:find("Context", 1, true), "#58: and not the context or breadcrumbs")
+local j3 = Report.Fit(Report.copy(shortR))
+check(j3:find('"breadcrumbs"', 1, true) and j3:find('"values"', 1, true), "#58: the JSON does")
+-- locals only in an occurrence between: the JSON's
+shortR.occurrences = { Report.copy(o1), Report.copy(o1), Report.copy(o1), Report.copy(o1) }
+shortR.occurrences[2].locals = "x = 2"
 shortR.explanations = {}
-check(Report.Short(shortR):find("Full report only: 1 earlier occurrence.", 1, true), "#58: one earlier occurrence")
+local s4 = Report.Short(shortR)
+check(s4:find("In the JSON report only: 2 more occurrences, local variables.", 1, true), "#58: middle locals: JSON only: " .. s4)
+check(s4:find("Also in the Markdown and JSON reports: the first occurrence.", 1, true), "#58: and the first occurrence in both")
+shortR.occurrences = { Report.copy(o1), Report.copy(o1) }
+local s2 = Report.Short(shortR)
+check(s2:find("Also in the Markdown and JSON reports: the first occurrence.", 1, true), "#58: two occurrences: the first")
+check(not s2:find("JSON report only", 1, true), "#58: nothing for the JSON alone")
 shortR.occurrences = { Report.copy(o1) }
-check(not Report.Short(shortR):find("Full report only", 1, true), "#58: nothing left out: no line")
+check(not Report.Short(shortR):find("JSON report", 1, true), "#58: nothing left out: no line")
 local manualShort = Report.Manual("TestAddon", {})
-check(not Report.Short(manualShort):find("Full report only", 1, true), "#58: a manual report with nothing left out: no line")
+check(not Report.Short(manualShort):find("JSON report", 1, true), "#58: a manual report with nothing left out: no line")
 manualShort.occurrences[1].context = { observed = "drain", values = { TestAddon = { k = 1 } } }
-check(Report.Short(manualShort):find("Full report only: addon context.", 1, true), "#58: a manual report's context: said too")
+check(Report.Short(manualShort):find("In the JSON report only: addon context.", 1, true), "#58: a manual report's context: the JSON's")
+check(not Report.Short(manualShort):find("first occurrence", 1, true), "#58: and no first occurrence for a manual one")
 
 -- Wording: nothing may say a report was sent or submitted.
 for _, file in ipairs(tocFiles()) do

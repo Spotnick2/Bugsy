@@ -517,9 +517,11 @@ under "Possible explanation (not a diagnosis)". Initial rules, worded to their e
   expandable), **3 Copy & report** ("Ready to copy"; the addon's page when its TOC has one, else
   where to look; Markdown for a GitHub issue, a short plain text for a CurseForge comment
   (`Report.Short`: the error with the version and build it was captured with, a newer installed
-  version labelled apart; the latest occurrence and its first 8 stack lines, with a "Full report
-  only:" line naming what it leaves to the other formats: earlier occurrences, local variables,
-  addon context, breadcrumbs, Bugsy's possible explanation), JSON as the advanced format; Select all and the Ctrl+C instructions; the
+  version labelled apart; the latest occurrence and its first 8 stack lines, with lines naming
+  what it leaves to the other formats and where each is (Codex on #72): "Also in the Markdown and
+  JSON reports" for the first occurrence, the locals of the first and latest, Bugsy's possible
+  explanation; "In the JSON report only" for the occurrences between, their locals, addon context
+  and breadcrumbs), JSON as the advanced format; Select all and the Ctrl+C instructions; the
   hint says "Selected" only while the text it selected is the one shown: a new format or answer
   resets it, an unrelated capture doesn't (#52)). **Copy
   for a bug report** opens straight at step 3. The answers live in the draft (`Model.NewDraft`), so
