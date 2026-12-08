@@ -58,12 +58,14 @@ if ($bash -and (Get-Command $bash -ErrorAction SilentlyContinue)) {
     # Git's bash finds its coreutils (mktemp, grep...) in its own folder, not always on the PATH
     if ($IsWindows) { $env:PATH = (Split-Path $bash) + [IO.Path]::PathSeparator + $path }
     try {
-        # Every tool the fixture needs, looked up by the bash that runs it (Codex on #76): a
+        # Every tool the fixture needs, checked by the fixture itself in the bash that runs it
+        # (--deps: a Python 3 that runs, not only a name that resolves; Codex on #76). A
         # missing one skips the fixture instead of failing the run.
-        & $bash -c 'command -v jq && command -v node && { command -v python3 || command -v python; }' > $null 2>&1
+        $fixture = Join-Path $PSScriptRoot "test_release_job.sh"
+        & $bash $fixture --deps > $null 2>&1
         if ($LASTEXITCODE -eq 0) {
             $ran = $true
-            & $bash (Join-Path $PSScriptRoot "test_release_job.sh")
+            & $bash $fixture
             if ($LASTEXITCODE -ne 0) { $code = 1 }
         }
     } finally { $env:PATH = $path }

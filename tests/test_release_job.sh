@@ -5,7 +5,22 @@
 # a run. The script is read from the workflow itself, so the test runs the step CI runs:
 # .github/workflows/package-check.yml, or the file given (CI passes the workflow commit's,
 # Codex on #76). Needs bash 4, jq, node and python3 (or python).
+# `test_release_job.sh --deps` only checks those, exit 0 or 1: run.ps1 skips the fixture on 1.
 set -u
+# The first of python3 and python that runs Python 3. A name can resolve and still not run:
+# Windows' Store alias answers `command -v python3` with no Python installed (Codex on #76).
+find_python() {
+    local c
+    for c in python3 python; do
+        command -v "$c" > /dev/null 2>&1 || continue
+        "$c" -c 'import sys; sys.exit(sys.version_info[0] != 3)' > /dev/null 2>&1 && { command -v "$c"; return 0; }
+    done
+    return 1
+}
+if [ "${1:-}" = --deps ]; then
+    command -v jq > /dev/null 2>&1 && command -v node > /dev/null 2>&1 && find_python > /dev/null
+    exit
+fi
 here=$(cd "$(dirname "$0")/.." && pwd)
 workflow=${1:-$here/.github/workflows/package-check.yml}
 test -f "$workflow" || { echo "no workflow at $workflow"; exit 1; }
@@ -16,7 +31,7 @@ ok() { pass=$((pass + 1)); }
 bad() { fail=$((fail + 1)); echo "  FAIL: $1"; }
 check() { if eval "$1"; then ok; else bad "$2"; fi; }
 
-py=$(command -v python3 || command -v python) || { echo "no python"; exit 1; }
+py=$(find_python) || { echo "no Python 3 that runs (python3 or python)"; exit 1; }
 mkdir -p "$work/bin"
 printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$py" > "$work/bin/python3"
 
