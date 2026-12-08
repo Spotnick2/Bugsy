@@ -359,6 +359,36 @@ Report.REDACT_SHAPE = {
 -- Report.REDACT_SHAPE. A link with a name in it is left out, never rewritten into
 -- a broken one: `urlWithheld = true` says so. Returns the list of kinds.
 -- `ids` is a list of identities ({ full, realm }); Redact(r, name, realm) still reads as one.
+-- Lower case for the names a character can have (Codex on #69): Lua 5.1's string.lower is
+-- byte-wise, ASCII only, so a name's UTF-8 capital (É, Ł, И) would never match its lower-case
+-- spelling in a link. Covers Latin-1 (U+00C0-U+00DE), Latin Extended-A (U+0100-U+017F) and
+-- Cyrillic (U+0400-U+042F); other bytes are left as they are.
+local function cp2(cp) return string.char(0xC0 + math.floor(cp / 64), 0x80 + cp % 64) end
+function Report.lowerName(s)
+    s = s:lower()
+    s = s:gsub("\195([\128-\158])", function(b)
+        local c = b:byte()
+        if c == 0x97 then return nil end                                -- ×
+        return "\195" .. string.char(c + 32)
+    end)
+    s = s:gsub("([\196\197])([\128-\191])", function(a, b)
+        local cp = (a:byte() - 0xC0) * 64 + (b:byte() - 0x80)
+        if cp == 0x178 then return "\195\191" end                       -- Ÿ -> ÿ
+        if (cp <= 0x137 and cp ~= 0x130 and cp % 2 == 0) or (cp >= 0x14A and cp <= 0x177 and cp % 2 == 0)
+            or (cp >= 0x139 and cp <= 0x148 and cp % 2 == 1) or (cp >= 0x179 and cp <= 0x17E and cp % 2 == 1) then
+            return cp2(cp + 1)
+        end
+        return nil
+    end)
+    s = s:gsub("\208([\128-\175])", function(b)
+        local c = b:byte()
+        if c < 0x90 then return "\209" .. string.char(c + 0x10) end     -- Ѐ-Џ -> ѐ-џ
+        if c < 0xA0 then return "\208" .. string.char(c + 0x20) end     -- А-П -> а-п
+        return "\209" .. string.char(c - 0x20)                          -- Р-Я -> р-я
+    end)
+    return s
+end
+
 function Report.Redact(r, ids, realm)
     if type(ids) == "string" or ids == nil then
         ids = type(ids) == "string" and { { full = ids, realm = type(realm) == "string" and realm or nil } }
@@ -376,13 +406,13 @@ function Report.Redact(r, ids, realm)
     end
     -- A link names the player more ways than text does (Codex on #69): percent-encoded
     -- (%C3%89lodie) and in any case (github.com/karuzo). It is checked as it is, decoded, and
-    -- lowercased against the lowercased names (a "+" for a space needs nothing: each word of a
+    -- lowercased (UTF-8 capitals included: Report.lowerName) against the lowercased names (a "+" for a space needs nothing: each word of a
     -- name matches on its own). A false match only leaves
     -- the link out of the report; the window still shows it.
     local lowered = {}
     for i, id in ipairs(ids) do
-        lowered[i] = { full = type(id.full) == "string" and id.full:lower() or id.full,
-            realm = type(id.realm) == "string" and id.realm:lower() or nil }
+        lowered[i] = { full = type(id.full) == "string" and Report.lowerName(id.full) or id.full,
+            realm = type(id.realm) == "string" and Report.lowerName(id.realm) or nil }
     end
     local lowerSubs = substitutions(lowered)
     local function decode(s)
@@ -391,7 +421,7 @@ function Report.Redact(r, ids, realm)
     local function named(url)
         for _, form in ipairs({ url, decode(url) }) do
             if fix(form) ~= form then return true end
-            local low = form:lower()
+            local low = Report.lowerName(form)
             for _, sub in ipairs(lowerSubs) do
                 if low:find(sub[1]) then used[sub[3]] = true; return true end
             end

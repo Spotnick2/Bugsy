@@ -553,7 +553,8 @@ follows the schema (`Report.REDACT_SHAPE`, #44):
   field the shape doesn't list. A data key that collides after redaction gets a `#2` suffix.
 - **Left out:** a destination link with a name in it (an author testing their own addon) isn't
   rewritten into a broken one: the report drops `url` and says `urlWithheld`. The link is checked
-  as given, percent-decoded, and in lower case against the names in lower case. The review and
+  as given, percent-decoded, and in lower case against the names in lower case (UTF-8 capitals
+  of Latin-1, Latin Extended-A and Cyrillic included: Lua's own `lower` is ASCII only). The review and
   Copy steps still show the link as the addon gives it, for the player to open; it is never in
   the copied text.
 
