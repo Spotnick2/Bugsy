@@ -345,7 +345,13 @@ database's own version; `Report.lua` converts a problem into `bugsy.report/1`.
 problem is muted, the oldest muted. Muting is also kept in `mutes` (grouping signature → time,
 at most 200, oldest out). Evicting a muted problem (re)inserts its signature into `mutes` first,
 so it stays muted when it comes back, unless 200 newer mutes have pushed it out since.
-`stats.evicted` counts evictions. **Clear** removes problems (one, this session's, or all); the
+`stats.evicted` counts evictions. Ties on `lastSeen` go by the smaller id, so the choice never
+depends on table order. **A saved history is held to the same limits when it loads** (#50): over
+300 problems, the ones eviction would take leave in its order, counted in `stats.evicted`, before
+the rest are repaired; samples, lists and evidence strings are held to their capture caps (message,
+stack and locals cut as capture cuts them), a sample and the attribution keep only the fields the store
+writes, and a damaged list's excess is never read. What a load leaves out or cuts is counted in `stats.trimmed`
+(a report's `lifetime.trimmed`); samples left out add to the problem's `sampledOut`. **Clear** removes problems (one, this session's, or all); the
 mute list survives a clear unless the player clears mutes too.
 
 Sessions: `db.session` increments at our `ADDON_LOADED`. Filters: this session (`lastSession`
@@ -386,7 +392,8 @@ enumeration (`error`, `warning`, `blocked`, `forbidden`, `handled`). Drain: 50 r
 frame.
 
 **Loss counters** carry their scope in their names: `session.suppressed[kind]`,
-`session.queueDropped`, `lifetime.evicted`, and per problem `unconfirmedRepeats` and `sampledOut`.
+`session.queueDropped`, `lifetime.evicted`, `lifetime.trimmed` (#50: what loading left out of the
+saved history), and per problem `unconfirmedRepeats` and `sampledOut`.
 A report shows the session counters as "this session, across all problems", never as the
 problem's own loss. Bugsy never stops capturing entirely and never claims it caught everything.
 
@@ -436,7 +443,8 @@ Separate fields, never merged:
 - **`suspect`**: Bugsy's guess with `evidence` and `confidence` (`low` / `medium`): the first frame
   from the top that is not `Blizzard_` and not a library, past the leading run of Bugsy's capture
   plumbing (`Attr.PLUMBING`: `Capture.lua`, whose frames sit on top when a stack level lands
-  short); else a library's host (low); else `named` (low). Any other Bugsy frame counts like an
+  short); else a library's host (low); else `named` (low, marked `from = "named"`: the report
+  then says WoW named it, #51). Any other Bugsy frame counts like an
   addon's (#56): a failure in `UI.lua` above another addon's caller is Bugsy's, reported to Bugsy's
   own page. `inStack` keeps every frame, the plumbing's folder included, and the grouping
   signatures are unchanged. A failure raised inside `Capture.lua` itself is left without a suspect
@@ -556,7 +564,8 @@ under "Possible explanation (not a diagnosis)". Initial rules, worded to their e
   (a searchable addon picker that starts on "Choose an addon..." and never picks one for the
   player; it lists the loaded addons, Bugsy included with its own version and page (#56), never
   Blizzard's own; for a captured problem the addon Bugsy points at is preselected, saying it's Bugsy's
-  reading; a multiline description, optional expected and steps; "I didn't notice a visible
+  reading, and it stays Bugsy's reading in the report until the player picks an addon, the same
+  one included (#51: `player.addonSource`); a multiline description, optional expected and steps; "I didn't notice a visible
   problem" only for a captured error), **2 Review** (a readable summary: the addon, what the player
   wrote, what is attached, versions, where to report, the privacy note; the full report
   expandable), **3 Copy & report** ("Ready to copy"; the addon's page when its TOC has one, else

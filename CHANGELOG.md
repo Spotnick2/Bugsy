@@ -6,6 +6,10 @@
   on whichever addon called it, or on nobody. It now points at Bugsy, and its report goes to
   Bugsy's page. Bugsy is also in the addon list of "Report a problem", for a Bugsy problem that
   shows no error. Errors from other addons are attributed as before.
+- **A damaged or oversized history no longer slows Bugsy down.** When Bugsy loads errors saved by
+  an older or damaged copy, it keeps them within the same limits as new ones: at most 300 problems
+  (the oldest go first, as usual), five examples a problem, and error text cut to the usual length.
+  The JSON report counts what was left out.
 
 - **Changing the window's look no longer builds it again each time.** Choosing the look that's
   already on does nothing, and switching back to a look reuses the window it had. The window keeps
@@ -73,6 +77,14 @@
 - **Another addon's broken error-handler replacement can't break Bugsy's catching.** If the
   check of which handler is installed fails, Bugsy counts it as an internal failure and still
   records the error and passes it on.
+- **A report says who picked the addon.** Copying a report straight away no longer calls the addon
+  Bugsy points at "the player's choice": the report says it's Bugsy's reading. Picking it yourself
+  in Prepare report, even when it was already selected, makes it your choice. If you change it to
+  another addon, the report's title now names that addon too, like the short text and where to
+  report it. If the error happened again through another addon while you were preparing the
+  report, the report names the addon its evidence points at now, unless you picked one yourself.
+  A blocked action with no addon in its stack now says the game named the addon, not that it
+  appears involved.
 
 ## v0.1.0
 

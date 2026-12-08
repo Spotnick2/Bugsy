@@ -157,8 +157,15 @@ check(not sameShort:find("Installed now", 1, true), "no 'installed now' line whe
 -- A corrected addon with every text answer blank is still said (Codex, #30).
 local onlyAddon = Report.Render(Report.ForProblem(p, { addon = "OtherAddon" }))
 check(onlyAddon:find("The player names: OtherAddon", 1, true), "an addon-only correction is in the Markdown")
-check(not Report.Render(Report.ForProblem(p, { addon = "TestAddon" })):find("What the player saw", 1, true),
-    "choosing Bugsy's own suspect adds nothing")
+-- #51: Bugsy's preselection left as it was is not the player's answer; picking it is.
+check(not Report.Render(Report.ForProblem(p, { addon = "TestAddon", addonSource = "suspect" })):find("What the player saw", 1, true),
+    "keeping Bugsy's own suspect adds nothing")
+check(Report.Render(Report.ForProblem(p, { addon = "TestAddon" })):find("The player names: TestAddon", 1, true),
+    "an addon given without a source is the player's, as before (#51)")
+eq(Report.ForProblem(p, { addon = "TestAddon" }).player.addonSource, "player", "#51: the JSON says so too")
+eq(Report.ForProblem(p, { addon = "TestAddon", addonSource = "made-up" }).player.addonSource, "player",
+    "#51: an unknown source is not passed through")
+eq(Report.ForProblem(p, {}).player.addonSource, nil, "#51: no addon, no source")
 
 -- Keys are redacted too, with a suffix on collision.
 local keyed = { values = { ["Karuzo"] = 1, ["<player>"] = 2 } }
@@ -455,6 +462,175 @@ eq(sj.reportId, idBefore, "#44: the JSON's report id")
 local schemaMd = Report.Markdown(schemaFit)
 check(schemaMd:find("## Bugsy report " .. idBefore, 1, true), "#44: the Markdown names the report id")
 check(schemaMd:find(" first 20%d%d%-") and schemaMd:find(", last 20%d%d%-"), "#44: the Markdown reads both dates")
+
+-- #51: the addon a report is about, and who picked it, the same in the Markdown, the short
+-- text, the JSON and the destination. Bugsy suspects TestAddon (the top frame); OtherAddon
+-- called it, further down the stack.
+WoW.stack = stackAt("TestAddon", "Core.lua", 80,
+    "[Interface/AddOns/OtherAddon/Caller.lua]:12: in function <Interface/AddOns/OtherAddon/Caller.lua:10>")
+WoW.raise("Interface/AddOns/TestAddon/Core.lua:80: the pick of report 51")
+WoW.advance(0)
+local q51 = problemTitled("the pick of report 51")
+check(q51 and q51.attribution.suspect and q51.attribution.suspect.addon == "TestAddon", "#51: Bugsy suspects TestAddon")
+local stack51 = {}
+for _, a in ipairs(q51 and q51.addons or {}) do stack51[a.name] = true end
+check(stack51.OtherAddon, "#51: OtherAddon is in the stack too")
+local otherMeta = WoW.addons[2].meta
+otherMeta["X-Website"] = "https://example.org/otheraddon"
+local function heading(md) return md:match("\n%*%*([^*]+)%*%* · ") end
+-- 1. Copy & report straight away: the addon is Bugsy's reading, never the player's choice.
+local d51 = Model.NewDraft("problem", q51.id)
+local quick = Model.Render(d51)
+local qj = parseJson(quick.json)
+check(quick.short:find("Addon: TestAddon 1.2.3 (appears involved, ", 1, true), "#51: quick copy: the short text says Bugsy's reading")
+check(not quick.short:find("player's choice", 1, true), "#51: quick copy: not the player's choice")
+check(not quick.markdown:find("What the player saw", 1, true), "#51: quick copy: the Markdown says nothing for the player")
+eq(heading(quick.markdown), "TestAddon", "#51: quick copy: the heading names the suspect")
+eq(qj.player.addon, "TestAddon", "#51: quick copy: player.addon is still there for older readers")
+eq(qj.player.addonSource, "suspect", "#51: quick copy: the JSON says it is Bugsy's suspect")
+eq(qj.destination.url, "https://example.org/testaddon", "#51: quick copy: the suspect's destination")
+-- 2. The player picks the addon Bugsy preselected: now it is their choice.
+local before51 = d51.version
+check(Model.SetDraft(d51, "addon", "TestAddon"), "#51: picking the preselected addon is accepted")
+eq(d51.guess, false, "#51: it is no longer Bugsy's guess")
+check(d51.version > before51, "#51: and the report is rendered again")
+local kept = Model.Render(d51)
+local kj = parseJson(kept.json)
+check(kept.short:find("Addon: TestAddon 1.2.3 (the player's choice)", 1, true), "#51: picked: the short text says the player's choice")
+check(kept.markdown:find("- The player names: TestAddon", 1, true), "#51: picked: so does the Markdown")
+eq(kj.player.addonSource, "player", "#51: picked: and the JSON")
+eq(heading(kept.markdown), "TestAddon", "#51: picked: the heading names it")
+-- 3. The player corrects it to OtherAddon, also in the stack: every format names OtherAddon,
+-- and Bugsy's reading stays as evidence.
+Model.SetDraft(d51, "addon", "OtherAddon")
+local fixed = Model.Render(d51)
+local fj = parseJson(fixed.json)
+eq(heading(fixed.markdown), "OtherAddon", "#51: corrected: the Markdown heading names the player's addon")
+check(fixed.markdown:find("- The player names: OtherAddon", 1, true), "#51: corrected: and says the player named it")
+check(fixed.markdown:find("- Appears involved: TestAddon (", 1, true), "#51: corrected: Bugsy's reading stays in Involved")
+check(fixed.short:find("Addon: OtherAddon", 1, true) and fixed.short:find("(the player's choice)", 1, true),
+    "#51: corrected: the short text names it")
+eq(fj.player.addon, "OtherAddon", "#51: corrected: the JSON names it")
+eq(fj.player.addonSource, "player", "#51: corrected: as the player's")
+eq(fj.attribution.suspect.addon, "TestAddon", "#51: corrected: the JSON keeps Bugsy's suspect")
+eq(fj.destination.url, "https://example.org/otheraddon", "#51: corrected: the destination follows it")
+eq(fixed.destination.url, "https://example.org/otheraddon", "#51: corrected: so does the window's")
+-- The game's naming, kept as it was: said as such, not as the player's.
+local named51 = Report.Short(Report.ForProblem(q51, { addon = "OtherAddon", addonSource = "named" }))
+check(named51:find("Addon: OtherAddon", 1, true) and named51:find("(named by WoW)", 1, true), "#51: a kept naming says WoW named it")
+-- The destination follows the same addon without answers too: the game's naming when Bugsy
+-- has no suspect; none when the report only has an installed addon to go by.
+local namedOnly = Report.copy(q51)
+namedOnly.attribution = { inStack = {}, named = { addon = "OtherAddon", source = "ADDON_ACTION" } }
+local noRead = Report.ForProblem(namedOnly)
+eq(noRead.destination.url, "https://example.org/otheraddon", "#51: no answers, named by WoW: its destination")
+eq(heading(Report.Markdown(noRead)), "OtherAddon", "#51: and its heading")
+namedOnly.attribution = { inStack = {} }
+local unknown51 = Report.ForProblem(namedOnly)
+eq(unknown51.destination.known, false, "#51: no reading at all: no destination guessed from the installed list")
+-- The minimal fallback names the same addon, and who picked it.
+local realMax51 = Report.MAX_BYTES
+Report.MAX_BYTES = 600
+d51.version = d51.version + 1
+local small = Model.Render(d51)
+Report.MAX_BYTES = realMax51
+check(small.json and small.json:find('"all evidence: report too large"', 1, true), "#51: (the minimal report)")
+eq(heading(small.markdown), "OtherAddon", "#51: minimal: the heading names the player's addon")
+check(small.short:find("Addon: OtherAddon", 1, true) and small.short:find("(the player's choice)", 1, true),
+    "#51: minimal: so does the short text")
+local quickSmall
+Report.MAX_BYTES = 600
+quickSmall = Model.Render(Model.NewDraft("problem", q51.id))
+Report.MAX_BYTES = realMax51
+check(quickSmall.short:find("Addon: TestAddon", 1, true) and quickSmall.short:find("(appears involved, ", 1, true),
+    "#51: minimal quick copy: Bugsy's reading, with its confidence")
+-- Codex on #79 [P2]: one Blizzard call site reached through TestAddon, then through
+-- OtherAddon: the same problem, its attribution now OtherAddon's. A draft opened before the
+-- repeat names, when rendered, the addon the attached attribution names, everywhere.
+local BLZ = "[Interface/AddOns/Blizzard_SharedXML/Mixin.lua]:30: in function <Interface/AddOns/Blizzard_SharedXML/Mixin.lua:29>"
+WoW.stack = BLZ .. "\n[Interface/AddOns/TestAddon/Core.lua]:90: in function <Interface/AddOns/TestAddon/Core.lua:89>\n[C]: ?"
+WoW.raise("Interface/AddOns/Blizzard_SharedXML/Mixin.lua:30: the shared call site of report 51")
+WoW.advance(0)
+local shared = problemTitled("the shared call site of report 51")
+eq(shared and shared.attribution.suspect.addon, "TestAddon", "#79: first reached through TestAddon")
+local early = Model.NewDraft("problem", shared.id)
+local picked = Model.NewDraft("problem", shared.id)
+Model.SetDraft(picked, "addon", "TestAddon")             -- the player's own pick
+eq(early.addon, "TestAddon", "#79: the draft opened then preselects TestAddon")
+WoW.stack = BLZ .. "\n[Interface/AddOns/OtherAddon/Caller.lua]:12: in function <Interface/AddOns/OtherAddon/Caller.lua:10>\n[C]: ?"
+WoW.raise("Interface/AddOns/Blizzard_SharedXML/Mixin.lua:30: the shared call site of report 51")
+WoW.advance(0)
+eq(problemTitled("the shared call site of report 51").id, shared.id, "#79: the repeat through OtherAddon is the same problem")
+eq(Store.Get(shared.id).attribution.suspect.addon, "OtherAddon", "#79: whose attribution is now OtherAddon's")
+local late = Model.Render(early)
+local lj = parseJson(late.json)
+eq(lj.attribution.suspect.addon, "OtherAddon", "#79: the report attaches OtherAddon's attribution")
+eq(heading(late.markdown), "OtherAddon", "#79: the heading names it")
+check(late.short:find("Addon: OtherAddon", 1, true) and late.short:find("(appears involved, ", 1, true),
+    "#79: the short text names it, as Bugsy's reading")
+eq(lj.player.addon, "OtherAddon", "#79: player.addon names it")
+eq(lj.player.addonSource, "suspect", "#79: still Bugsy's reading")
+eq(lj.destination.url, "https://example.org/otheraddon", "#79: the destination follows it")
+eq(early.addon, "OtherAddon", "#79: and so does the draft, for the Review step's summary")
+eq(early.guess, true, "#79: still Bugsy's to fill in")
+-- the player's own pick stays, whatever the attribution says now
+local mine = parseJson(Model.Render(picked).json)
+eq(mine.player.addon, "TestAddon", "#79: the player's pick is kept")
+eq(mine.player.addonSource, "player", "#79: as theirs")
+eq(picked.addon, "TestAddon", "#79: in the draft too")
+-- a render already made keeps its snapshot: the draft agrees with it, not with a newer repeat
+WoW.stack = BLZ .. "\n[Interface/AddOns/TestAddon/Core.lua]:90: in function <Interface/AddOns/TestAddon/Core.lua:89>\n[C]: ?"
+WoW.raise("Interface/AddOns/Blizzard_SharedXML/Mixin.lua:30: the shared call site of report 51")
+WoW.advance(0)
+eq(Store.Get(shared.id).attribution.suspect.addon, "TestAddon", "#79: a third repeat through TestAddon")
+local cached = Model.Render(early)
+eq(cached, late, "#79: the render is unchanged until an answer changes (#58)")
+eq(early.addon, "OtherAddon", "#79: and the draft still names what it shows")
+-- Codex on #79 [P3]: a blocked action with no addon frame. Bugsy's only lead is the game's
+-- naming: the report says WoW named it, through capture and the window's render.
+WoW.stack = "[C]: in function 'Hide'\n[C]: ?"
+WoW.fire("ADDON_ACTION_BLOCKED", "OtherAddon", "Hide()")
+WoW.advance(0)
+local blocked51
+for _, q in ipairs(Store.List("all", true)) do
+    if q.kind == "blocked" and q.attribution.named and q.attribution.named.addon == "OtherAddon" then blocked51 = q end
+end
+check(blocked51, "#79: the stackless blocked action is a problem")
+eq(blocked51.attribution.suspect and blocked51.attribution.suspect.from, "named", "#79: its fallback suspect says it is the game's naming")
+local bName, bHow = Model.AddonOf(blocked51)
+eq(bName .. "/" .. tostring(bHow), "OtherAddon/named", "#79: the window reads it as named by WoW")
+local bd = Model.NewDraft("problem", blocked51.id)
+local bOut = Model.Render(bd)
+local bj = parseJson(bOut.json)
+eq(bj.player.addonSource, "named", "#79: quick copy: the JSON says named")
+eq(bj.attribution.suspect.from, "named", "#79: and keeps the fallback's provenance")
+check(bOut.short:find("Addon: OtherAddon", 1, true) and bOut.short:find("(named by WoW)", 1, true),
+    "#79: the short text says WoW named it")
+check(not bOut.short:find("appears involved", 1, true), "#79: not that it appears involved")
+local bSmall
+Report.MAX_BYTES = 400
+bd.version = bd.version + 1
+bSmall = Model.Render(bd)
+Report.MAX_BYTES = realMax51
+check(bSmall.json:find('"all evidence: report too large"', 1, true) and bSmall.short:find("(named by WoW)", 1, true),
+    "#79: the minimal report too")
+-- An older stored suspect without `from` stays Bugsy's reading; a bad value is dropped at load.
+local legacy = Report.copy(blocked51)
+legacy.attribution.suspect.from = nil
+eq(select(2, Model.AddonOf(legacy)), "suspect", "#79: without `from`, a suspect as before")
+legacy.attribution.suspect.from = "maybe"
+eq(select(2, Model.AddonOf(legacy)), "suspect", "#79: only `from = named` reads as named")
+-- A report without answers (no draft) says the same, full and minimal.
+local bare = Report.ForProblem(blocked51)
+eq(select(2, Report.Subject(bare)), "named", "#79: no answers: the report's addon is the game's naming")
+check(Report.Short(bare):find("(named by WoW)", 1, true), "#79: no answers: the short text says so")
+Report.MAX_BYTES = 400
+local _, _, bareFit = Report.Render(Report.ForProblem(blocked51))
+Report.MAX_BYTES = realMax51
+check(bareFit and Report.EvidenceLeftOut(bareFit), "#79: (the minimal report, no answers)")
+eq(bareFit.attribution.suspect.from, "named", "#79: the minimal report keeps `from`")
+check(Report.Short(bareFit):find("(named by WoW)", 1, true), "#79: and its short text says WoW named it")
+otherMeta["X-Website"] = nil
 
 -- #44: a destination with the player's name in it (an author testing their own addon): the
 -- report leaves the link out instead of a broken one; the window still shows it as given.
