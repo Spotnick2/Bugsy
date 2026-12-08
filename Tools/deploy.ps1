@@ -100,6 +100,9 @@ function Deploy-Probe {
         Write-Error "ForeverProbe checkout not found at $ForeverProbe (or set `$env:FOREVERPROBE)"
         exit 1
     }
+    # Absolute from here on: .NET's ParseFile reads a relative path against the process's
+    # folder, not this session's location, which Test-Path used (Codex on #81).
+    $fpDeploy = (Resolve-Path -LiteralPath $fpDeploy).ProviderPath
     # A checkout from before -Module (ForeverProbe#47) would take it as a stray argument, deploy
     # only the host and exit 0 (Codex on #81): read its parameters first.
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($fpDeploy, [ref]$null, [ref]$null)

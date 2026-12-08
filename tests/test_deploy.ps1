@@ -156,6 +156,23 @@ try {
         Check ($code -ne 0) "probe: a module ForeverProbe's deploy refuses fails the deploy (exit $code)"
         Check ($out -notmatch "/reload is enough") "probe: and it doesn't say /reload"
 
+        # A relative FOREVERPROBE after a Set-Location in the same session (Codex on #81): the
+        # session's location and the process's folder differ, and the path is read against the
+        # session's, for the check and for the call alike.
+        $relBase = Join-Path $work "rel-fp\here"
+        $relAddons = Join-Path $work "rel-fp\AddOns"
+        $procDir = Join-Path $work "rel-fp\process\at\another\depth"   # so the relative path misses from here
+        New-Item -ItemType Directory -Force -Path $relBase, $relAddons, $procDir | Out-Null
+        $rel = [IO.Path]::GetRelativePath($relBase, (Resolve-Path -LiteralPath $fp).ProviderPath)
+        $env:FOREVERPROBE = $rel
+        Push-Location -LiteralPath $procDir    # the child process starts here
+        try {
+            $out = & pwsh -NoProfile -Command "Set-Location -LiteralPath '$relBase'; & '$Deploy' -AddOnsPath '$relAddons' -ProbeOnly; exit `$LASTEXITCODE" 2>&1 | Out-String
+            $code = $LASTEXITCODE
+        } finally { Pop-Location; $env:FOREVERPROBE = $saved }
+        Check ($code -eq 0) "probe: a relative FOREVERPROBE after Set-Location deploys (exit $code)$(if ($code) { ': ' + ($out.Trim() -split "`n" | Select-Object -Last 1) })"
+        Check (Test-Path -LiteralPath (Join-Path $relAddons "BugsyProbe\BugsyProbe.toc")) "probe: and BugsyProbe is there"
+
         # A checkout from before -Module (Codex on #81): its deploy would take -Module as a
         # stray argument, deploy the host only and exit 0. Refused before it runs.
         $old = Join-Path $work "OldForeverProbe"
