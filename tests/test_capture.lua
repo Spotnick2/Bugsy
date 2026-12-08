@@ -367,4 +367,48 @@ WoW.raise("dropped, but it re-arms")
 drain()
 eq(fl.Capture.pending(), 0, "the full queue drained after a dropped record re-armed the watchdog")
 
+-- #55: an error while our files load (before our ADDON_LOADED) follows the saved locals
+-- setting: on only for an explicit true in a database of our format.
+local function earlyLocals(db, label)
+    WoW.reset()
+    WoW.locals = "early = 1"
+    local n = loadAddon({ db = db, before = function()
+        WoW.stack = stackAt("TestAddon", "Early.lua", 3)
+        WoW.raise("an early error " .. label)
+    end })
+    drain()
+    local p
+    for _, q in ipairs(n.Store.List("all", true)) do if q.title == "an early error " .. label then p = q end end
+    check(p, "#55: " .. label .. ": recorded")
+    return p and p.first[1].locals, n
+end
+local el, en = earlyLocals({ format = 1, settings = { locals = true } }, "saved on")
+eq(el, "early = 1", "#55: saved on: the early error keeps its locals")
+eq(en.Capture.state.settings, BugsyDB.settings, "#55: ADDON_LOADED then uses the adopted settings")
+WoW.raise("a later error, saved on")
+drain()
+local later
+for _, q in ipairs(en.Store.List("all", true)) do if q.title == "a later error, saved on" then later = q end end
+eq(later and later.first[1].locals, "early = 1", "#55: and a later error too")
+local OFF = {
+    { { format = 1, settings = { locals = false } }, "saved off" },
+    { nil, "first install" },
+    { { format = 1 }, "no settings" },
+    { { format = 1, settings = "on" }, "settings not a table" },
+    { { format = 1, settings = { locals = "true" } }, "a string true" },
+    { { format = 1, settings = { locals = 1 } }, "a number" },
+    { { format = 2, settings = { locals = true } }, "another format" },
+    { { settings = { locals = true } }, "no format" },
+    { "junk", "not a table" },
+}
+for _, case in ipairs(OFF) do
+    el = earlyLocals(case[1], case[2])
+    eq(type(el) == "table" and el.reason, "off", "#55: " .. case[2] .. ": off")
+end
+-- called directly (no pcall): junk reads as off, never an error
+local okJ, junkOn = pcall(en.Capture.savedLocals, "junk")
+check(okJ and junkOn == false, "#55: savedLocals: a string reads as off, without an error")
+local okS, setOn = pcall(en.Capture.savedLocals, { format = 1, settings = "on" })
+check(okS and setOn == false, "#55: savedLocals: settings not a table reads as off, without an error")
+
 done("test_capture")

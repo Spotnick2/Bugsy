@@ -37,6 +37,9 @@
   catching errors itself again. Now the status and new reports say so once it's back. If that
   addon takes over again, Bugsy waits for an error to come through it before saying it still
   receives them.
+- **Errors caught while the game loads respect your local variables setting.** With local
+  variables turned on, errors caught before Bugsy finished loading, and those read from another
+  error collector at startup, still came without them. Now they follow your setting from the start.
 - **Replacing your names no longer changes a report's own fields.** A character named like a word
   Bugsy writes itself, such as "Bugsy", had that word replaced too, in the report's header and its
   privacy note. Now only the evidence is replaced: messages, stacks, addon names, your answers.
