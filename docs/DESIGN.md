@@ -267,8 +267,10 @@ evidence, so a re-capture of the same error always yields the same signature.
   path, and a genuinely different caller is another. A stack not captured is one path a kind.
   A problem saved before `p1` (its paths keyed by the exact signature, so by the raw message)
   can't be converted: at load its paths are rebuilt once from the samples kept (the first 2 and
-  the last 3), and when the old record held more than that rebuilds (or had overflowed), the
-  count is a lower bound: `callPathsPartial`, "at least N call paths" in the details.
+  the last 3). The old keys were exact signatures, so the count is complete when each old key is
+  a kept sample's `exactSignature` and none overflowed; otherwise (a key whose sample was
+  dropped, an overflow) it is a lower bound: `callPathsPartial`, "at least N call paths" in the
+  details, "at least 1 call path" included.
 - `addressless` replaces exactly these (Lua patterns, applied in order): `0x%x%x%x%x+` → `0x?`;
   for each of `table`, `function`, `userdata`, `thread`: `<word>: %x%x%x%x%x%x%x%x+` → `<word>: ?`;
   `builtin: %x%x%x%x%x%x%x%x+` → `builtin: ?`. Eight hex digits or more, so ordinary text such as

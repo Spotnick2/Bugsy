@@ -243,19 +243,36 @@ local oldC = stackAt("TestAddon", "Old.lua", 4, "Interface/AddOns/CallerC/c.lua:
 oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: old two paths table: 0000021A3F2B0C10", oldA)
 oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: old two paths table: 00000F00BA4D1234", oldA)
 oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: old two paths table: 000001234ABCDEF0", oldB)
-oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: old one path", oldA)
+oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: old one path table: 0000021A3F2B0C10", oldA)
+oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: old one path table: 00000F00BA4D1234", oldA)
+oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: old lost path table: 0000021A3F2B0C10", oldA)
+oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: old lost path table: 00000F00BA4D1234", oldB)
 oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: old overflow", oldA)
 oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: already keyed", oldA)
 local oldDB = BugsyDB
 local function oldNamed(S, t)
     for id, q in pairs(S.db and S.db().problems or oldDB.problems) do if q.title:find(t, 1, true) then return q, id end end
 end
+-- the old keys: each kept sample's exact signature, as the old rule stored them
+local function oldKeys(q)
+    local keys, seen = {}, {}
+    for _, list in ipairs({ q.first, q.last }) do
+        for _, s in ipairs(list) do
+            if not seen[s.exactSignature] then seen[s.exactSignature] = true; keys[#keys + 1] = s.exactSignature end
+        end
+    end
+    return keys
+end
 local two, twoId = oldNamed(nsOld.Store, "old two paths")
-two.pathAlgo, two.callPaths = nil, { "e1", "e2", "e3" }           -- three exact keys: one per address
+two.pathAlgo, two.callPaths = nil, oldKeys(two)                    -- three exact keys: one per address
+eq(#two.callPaths, 3, "#57: the old rule counted three paths for two callers")
 local one, oneId = oldNamed(nsOld.Store, "old one path")
-one.pathAlgo, one.callPaths = nil, { "e4" }
+one.pathAlgo, one.callPaths = nil, oldKeys(one)                    -- two addresses, one caller
+local lost, lostId = oldNamed(nsOld.Store, "old lost path")
+lost.pathAlgo, lost.callPaths = nil, oldKeys(lost)
+lost.callPaths[#lost.callPaths + 1] = "an old key no kept sample has"   -- its sample since dropped
 local over, overId = oldNamed(nsOld.Store, "old overflow")
-over.pathAlgo, over.callPaths, over.callPathsOverflow = nil, { "e5" }, 4
+over.pathAlgo, over.callPaths, over.callPathsOverflow = nil, oldKeys(over), 4
 local keyed, keyedId = oldNamed(nsOld.Store, "already keyed")
 keyed.callPaths = { "kept as it is" }
 WoW.reset()
@@ -265,16 +282,25 @@ local two2 = nsNew.Store.Get(twoId)
 eq(#two2.callPaths, 2, "#57: an old problem's paths rebuilt from its samples: two")
 eq(two2.callPaths[1], P.path("error", oldA), "#57: keyed by the stack")
 eq(two2.callPaths[2], P.path("error", oldB), "#57: the second caller")
-eq(two2.callPathsPartial, true, "#57: the old record held more: a lower bound")
+eq(two2.callPathsPartial, nil, "#57: every old key has its sample kept: complete, not a lower bound")
 eq(two2.pathAlgo, P.PATH_ALGO, "#57: and it says how its paths are keyed now")
-eq(nsNew.Report.ForProblem(two2).problem.callPathsPartial, true, "#57: the report says it")
-check(nsNew.UI.Details(two2):find("Reached by at least 2 call paths", 1, true), "#57: the details say at least")
+check(nsNew.UI.Details(two2):find("Reached by 2 call paths", 1, true), "#57: the details say 2")
+eq(nsNew.Report.ForProblem(two2).problem.callPathsPartial, nil, "#57: and the report no lower bound")
 local one2 = nsNew.Store.Get(oneId)
-eq(#one2.callPaths, 1, "#57: an old single path: one")
-eq(one2.callPathsPartial, nil, "#57: nothing lost: not a lower bound")
+eq(#one2.callPaths, 1, "#57: two old keys from two addresses through one caller: one path")
+eq(one2.callPathsPartial, nil, "#57: both samples kept: not a lower bound (Codex on #73)")
+check(not nsNew.UI.Details(one2):find("call path", 1, true), "#57: one known path: no line")
+local lost2 = nsNew.Store.Get(lostId)
+eq(#lost2.callPaths, 2, "#57: an old key without its sample: the kept ones rebuilt")
+eq(lost2.callPathsPartial, true, "#57: and a lower bound")
+eq(nsNew.Report.ForProblem(lost2).problem.callPathsPartial, true, "#57: the report says it")
+check(nsNew.UI.Details(lost2):find("Reached by at least 2 call paths", 1, true), "#57: the details say at least")
 local over2 = nsNew.Store.Get(overId)
 eq(over2.callPathsOverflow, nil, "#57: an old overflow is dropped")
 eq(over2.callPathsPartial, true, "#57: and makes it a lower bound")
+local overText = nsNew.UI.Details(over2)
+check(overText:find("Reached by at least 1 call path", 1, true) and not overText:find("1 call paths", 1, true),
+    "#57: one recovered path: at least 1 (Codex on #73)")
 eq(nsNew.Store.Get(keyedId).callPaths[1], "kept as it is", "#57: a problem keyed by this rule is left alone")
 oldRec(nsNew.Store, "Interface/AddOns/TestAddon/Old.lua:4: old two paths table: 0000000000ABCDEF", oldA)
 eq(#two2.callPaths, 2, "#57: a later repeat through a known caller adds no path")

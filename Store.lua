@@ -149,17 +149,24 @@ local function optCount(v) return isCount(v) and v or nil end
 -- (`callPathsPartial`), never a guess either way. Once per problem: it then has PATH_ALGO.
 local function rekeyPaths(p)
     if p.pathAlgo == Sig.PATH_ALGO then return end
-    local before = #p.callPaths + ((p.callPathsOverflow or 0) > 0 and 1 or 0)
-    local paths, seen = {}, {}
+    -- The old keys were exact signatures. The rebuilt count is complete only when each old key
+    -- is one of a kept sample's exact signatures (so its stack is known) and none overflowed;
+    -- otherwise a lower bound (Codex on #73: comparing counts called a complete one partial).
+    local paths, seen, known = {}, {}, {}
     for _, list in ipairs({ p.first, p.last }) do
         for _, s in ipairs(list) do
+            if type(s.exactSignature) == "string" then known[s.exactSignature] = true end
             local key = Sig.path(p.kind, Safe.text(s.stack))
             if not seen[key] and #paths < Store.CALL_PATHS then seen[key] = true; paths[#paths + 1] = key end
         end
     end
+    local partial = (p.callPathsOverflow or 0) > 0
+    for _, old in ipairs(p.callPaths) do
+        if not known[old] then partial = true end
+    end
     p.callPaths = paths
     p.callPathsOverflow = nil
-    p.callPathsPartial = (before > #paths) or nil
+    p.callPathsPartial = partial or nil
     p.pathAlgo = Sig.PATH_ALGO
 end
 

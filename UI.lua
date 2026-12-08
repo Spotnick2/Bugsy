@@ -79,9 +79,12 @@ function UI.Details(p)
         when(p.firstSeen), when(p.lastSeen), p.sessionCount or 1, (p.sessionCount or 1) == 1 and "" or "s"))
     if p.unconfirmedRepeats then add(("+%d more with the same message (stack not captured)"):format(p.unconfirmedRepeats)) end
     if (p.callPathsOverflow or 0) > 0 then add(("Reached by more than %d call paths"):format(#p.callPaths))
+    elseif p.callPathsPartial then
+        -- #57: paths counted before an update, rebuilt from the samples kept: a lower bound,
+        -- said even for one (Codex on #73)
+        add(("Reached by at least %d call path%s"):format(#p.callPaths, #p.callPaths == 1 and "" or "s"))
     elseif #p.callPaths > 1 then
-        -- #57: paths counted before an update, rebuilt from the samples kept: a lower bound
-        add(("Reached by %s%d call paths"):format(p.callPathsPartial and "at least " or "", #p.callPaths))
+        add(("Reached by %d call paths"):format(#p.callPaths))
     end
     local a = p.attribution or {}
     add("")
