@@ -1528,7 +1528,9 @@ Probe:Steps("shutdown", {
 
 local LK = { counting = false, made = 0 }
 
-local function lkCount(fn)
+-- Runs fn with CreateFrame counted into t[key]. A switch that throws marks the run
+-- failed (t.failed) instead of passing a partial count for a finished loop (Codex, #78).
+local function lkCount(t, key, fn)
     if not LK.hooked then
         LK.hooked = true
         hooksecurefunc("CreateFrame", function() if LK.counting then LK.made = LK.made + 1 end end)
@@ -1536,73 +1538,107 @@ local function lkCount(fn)
     LK.made, LK.counting = 0, true
     local ok, err = pcall(fn)
     LK.counting = false
-    if not ok then say("look step failed: " .. tostring(err)) end
-    return LK.made
+    t[key] = LK.made
+    if not ok and not t.failed then
+        t.failed = key .. ": " .. tostring(err)
+        say("look step failed: " .. t.failed)
+    end
+    return ok
 end
+
+local function lkSettings()
+    local db = G("BugsyDB")
+    return type(db) == "table" and type(db.settings) == "table" and db.settings or nil
+end
+
+-- Bugsy's window as published, and the appearance it says it was built in.
+local function lkWindow() return G("BugsyFrame") end
+local function lkAppearance(w) return type(w) == "table" and type(w.appearance) == "string" and w.appearance or nil end
 
 local function lkRun()
     local B = G("Bugsy")
     if not (type(B) == "table" and B.Slash) then return false, "Bugsy isn't loaded" end
-    local s = type(BugsyDB) == "table" and type(BugsyDB.settings) == "table" and BugsyDB.settings or {}
+    local s = lkSettings() or {}
     local t = { at = time(), before = { look = s.look, follow = s.followGlassUI } }
     BugsyProbeDB.looks = t
-    local function window() return G("BugsyFrame") end
-    B.Slash("look forever")
-    if not (window() and window():IsShown()) then B.Slash("show") end
-    local forever = window()
-    t.sameForever = lkCount(function() for _ = 1, 10 do B.Slash("look forever") end end)
-    t.sameWindow = window() == forever
-    t.firstPearl = lkCount(function() B.Slash("look pearl") end)
-    t.pearl = window() ~= forever
-    if t.pearl then
-        local pearl = window()
-        t.samePearl = lkCount(function() for _ = 1, 10 do B.Slash("look pearl") end end)
+    lkCount(t, "open", function()
+        B.Slash("look forever")
+        if not (lkWindow() and lkWindow():IsShown()) then B.Slash("show") end
+    end)
+    local forever = lkWindow()
+    t.foreverAppearance = lkAppearance(forever)
+    lkCount(t, "sameForever", function() for _ = 1, 10 do B.Slash("look forever") end end)
+    t.sameWindow = lkWindow() == forever
+    lkCount(t, "firstPearl", function() B.Slash("look pearl") end)
+    local pearl = lkWindow()
+    t.pearlAppearance = lkAppearance(pearl)
+    -- Pearl counts only as a glass window of its own: no LibGlass, one too old or a failed
+    -- glass build leaves Forever's (Codex, #78).
+    t.pearl = pearl ~= forever and t.pearlAppearance == "glass:pearl"
+    if t.pearl and not t.failed then
+        lkCount(t, "samePearl", function() for _ = 1, 10 do B.Slash("look pearl") end end)
         local seen, n = {}, 0
-        t.alternate = lkCount(function()
+        lkCount(t, "alternate", function()
             for _ = 1, 10 do
-                B.Slash("look forever"); seen[window()] = true
-                B.Slash("look pearl"); seen[window()] = true
+                B.Slash("look forever"); seen[lkWindow()] = true
+                B.Slash("look pearl"); seen[lkWindow()] = true
             end
         end)
         for _ in pairs(seen) do n = n + 1 end
         t.windows = n
-        t.backToPearl = window() == pearl
+        t.backToPearl = lkWindow() == pearl
     end
-    -- One screenshot per look, then the player's own look back.
+    -- One screenshot per look, then the player's own look and follow switch back, as saved:
+    -- the own look is Follow's fallback, so it is restored too (Codex, #78).
     local function restore()
         local b = t.before
-        if b.follow ~= false and G("GlassUI") then B.Slash("look follow")
-        else B.Slash("look " .. (b.look == "pearl" and "pearl" or "forever")) end
+        pcall(B.Slash, "look " .. (b.look == "pearl" and "pearl" or "forever"))
+        if b.follow ~= false and G("GlassUI") then pcall(B.Slash, "look follow") end
+        local now = lkSettings()
+        if now then now.look, now.followGlassUI = b.look, b.follow end
+        now = lkSettings() or {}
+        t.restored = now.look == b.look and now.followGlassUI == b.follow
         t.done = true
     end
-    B.Slash("look forever")
+    pcall(B.Slash, "look forever")
     C_Timer.After(0.5, function()
         Probe:Screenshot("looks-forever", function()
             if not t.pearl then return restore() end
-            B.Slash("look pearl")
+            pcall(B.Slash, "look pearl")
             C_Timer.After(0.5, function() Probe:Screenshot("looks-pearl", restore) end)
         end)
     end)
-    return true, ("Forever x10: %d frames; first Pearl: %d"):format(t.sameForever, t.firstPearl)
+    return true, ("Forever x10: %d frames; first Pearl: %d"):format(t.sameForever or -1, t.firstPearl or -1)
 end
 
+-- PASS needs both appearances shown and every loop finished; without a Pearl window the
+-- run is INCONCLUSIVE, never a pass from the Forever loop alone (Codex, #78).
 local function lkVerdict()
     local t = BugsyProbeDB.looks
     if not (t and t.done) then return false, "not run" end
-    local ok = t.sameForever == 0 and t.sameWindow
-    local text = ("Forever chosen 10 times: %d frames, same window %s"):format(t.sameForever, tostring(t.sameWindow))
-    if t.pearl then
-        ok = ok and t.samePearl == 0 and t.alternate == 0 and t.windows == 2 and t.backToPearl
-        text = text .. ("; Pearl 10 times: %d; 10 round trips: %d frames, %d windows"):format(t.samePearl, t.alternate, t.windows)
-    else
-        text = text .. "; Pearl not available (no LibGlass loaded): Forever only"
+    t.pass, t.verdict = false, "FAIL"
+    local text = ("Forever chosen 10 times: %s frames, same window %s"):format(tostring(t.sameForever), tostring(t.sameWindow))
+    if t.failed then
+        return false, "FAIL: a look change threw (" .. t.failed .. ")"
     end
-    t.pass = ok
-    return ok, text
+    if t.foreverAppearance ~= "forever" then
+        return false, "FAIL: the Forever window says it is " .. tostring(t.foreverAppearance)
+    end
+    if not t.pearl then
+        t.verdict = "INCONCLUSIVE"
+        return false, "INCONCLUSIVE: no Pearl window (" .. tostring(t.pearlAppearance)
+            .. "): enable a Glass addon with LibGlass r11 or later and run again. " .. text
+    end
+    local ok = t.sameForever == 0 and t.sameWindow and t.samePearl == 0 and t.alternate == 0
+        and t.windows == 2 and t.backToPearl
+    text = text .. ("; Pearl 10 times: %d; 10 round trips: %d frames, %d windows; look restored %s")
+        :format(t.samePearl, t.alternate, t.windows, tostring(t.restored))
+    t.pass, t.verdict = ok, ok and "PASS" or "FAIL"
+    return ok, t.verdict .. ": " .. text
 end
 
 Probe:Steps("looks", {
-    title = "Look changes build each window once (#59)", rev = 1,
+    title = "Look changes build each window once (#59)", rev = 2,
     { text = "For Pearl, a Glass addon (one that loads LibGlass) must be enabled. Press Run: the probe opens Bugsy and changes its look itself (Forever 10 times, Pearl 10 times, then 10 round trips), counting the frames created, takes a screenshot of each look and puts your look back. Bugsy's chat lines about the look are expected.",
       run = lkRun },
     { text = "Waiting for the screenshots (about 3 s).", wait = function()
