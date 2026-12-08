@@ -40,6 +40,11 @@
 - **Errors caught while the game loads respect your local variables setting.** With local
   variables turned on, errors caught before Bugsy finished loading, and those read from another
   error collector at startup, still came without them. Now they follow your setting from the start.
+- **Replacing your names no longer changes a report's own fields.** A character named like a word
+  Bugsy writes itself, such as "Bugsy", had that word replaced too, in the report's header and its
+  privacy note. Now only the evidence is replaced: messages, stacks, addon names, your answers.
+  When the addon's web page has your name in it, the report leaves the link out instead of a
+  broken one. Bugsy's window still shows it, for you to open.
 - **"Reached by N call paths" counts callers, not message variants.** An error whose message
   names an object's address counted a new call path for each address, even from the same caller,
   and could show "more than 20 call paths" for one. Now only a different stack is a different

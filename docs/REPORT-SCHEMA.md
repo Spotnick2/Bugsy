@@ -80,6 +80,8 @@ occurrences       [ {                                 -- the first 2 and the las
                     inCombat, instanceType, taintLog,  -- at capture; markers on a backfill
                     message, stack, locals,           -- string | cut | marker
                     exactSignature,
+                    count,                            -- the deliveries this sample stands for
+                                                      -- (> 1: repeats recorded as one)
                     characterUnknown (true | absent),  -- #42: saved before Bugsy noted the
                                                        -- character; who it was is never exported
                     event = { name, addon, func } | nil,          -- ADDON_ACTION_* / LUA_WARNING
@@ -99,7 +101,9 @@ attribution       { named = { addon, source ("ADDON_ACTION" | "taint-message") }
 addons            [ { name, title, version, release, commit, loaded, registered } ]
                   -- `release`/`commit` only when the author registered them; never inferred
 
-destination       { known, url, instructions, source ("library" | "toc") }
+destination       { known, url, instructions, source ("library" | "toc"),
+                    urlWithheld (true | absent) }   -- #44: the link held one of the player's
+                                                     -- names; the report leaves it out
 
 player            { description, doing, happened, expected, noVisibleProblem, steps,  -- typed, ≤ 1 KB each
                     addon }   -- #28: `description` is the window's one "Describe the problem"
