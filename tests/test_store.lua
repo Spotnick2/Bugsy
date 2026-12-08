@@ -59,6 +59,42 @@ eq(rp.callPaths, 20, "the report counts distinct paths kept, not occurrences")
 eq(rp.callPathsMore, true, "and says more were seen")
 check(ns.UI.Details(p):find("more than 20 call paths", 1, true), "the details say so too")
 
+-- #57: call paths follow the stack, not the raw message. Two object addresses through one
+-- stack, then the same fault through a genuinely different caller: one problem, two paths.
+local addrStackA = stackAt("TestAddon", "Grid.lua", 7, "Interface/AddOns/CallerA/a.lua:3: in function f")
+local addrStackB = stackAt("TestAddon", "Grid.lua", 7, "Interface/AddOns/CallerB/b.lua:9: in function g")
+local addr1 = "Interface/AddOns/TestAddon/Grid.lua:7: bad cell table: 0000021A3F2B0C10"
+local addr2 = "Interface/AddOns/TestAddon/Grid.lua:7: bad cell table: 00000F00BA4D1234"
+local addr3 = "Interface/AddOns/TestAddon/Grid.lua:7: bad cell table: 000001234ABCDEF0"
+rec(addr1, addrStackA)
+rec(addr2, addrStackA)
+local grid = byTitle(addr1)
+eq(#grid.callPaths, 1, "#57: two addresses through one stack: one call path")
+rec(addr3, addrStackB)
+local groups = 0
+for _, q in ipairs(Store.List("all", true)) do if q.title:find("bad cell table", 1, true) then groups = groups + 1 end end
+eq(groups, 1, "#57: one problem after the three")
+eq(grid.count, 3, "#57: three occurrences")
+eq(#grid.callPaths, 2, "#57: two call paths: the second caller is the only new one")
+local _, wantGroup = Sig.compute("error", addr1, addrStackA)
+eq(grid.id, wantGroup, "#57: the group (and mute) id is unchanged")
+local e1 = Sig.compute("error", addr1, addrStackA)
+eq(grid.first[1].exactSignature, e1, "#57: a sample keeps its exact signature")
+eq(grid.first[2].message, addr2, "#57: and its raw message, address included")
+check(grid.first[1].exactSignature ~= grid.first[2].exactSignature, "#57: the two samples' exact signatures still differ")
+eq(grid.pathAlgo, Sig.PATH_ALGO, "#57: a new problem says how its paths are keyed")
+-- Many addresses from one caller never reach "more than 20".
+for i = 1, 25 do rec(("Interface/AddOns/TestAddon/Grid.lua:7: bad cell table: %016X"):format(0x10000000 + i), addrStackA) end
+eq(#grid.callPaths, 2, "#57: 25 more addresses, the same two paths")
+eq(grid.callPathsOverflow, nil, "#57: and no overflow")
+check(not ns.UI.Details(grid):find("more than", 1, true), "#57: the details don't say more than 20")
+local withAddr = stackAt("TestAddon", "Grid.lua", 7, "Interface/AddOns/CallerA/a.lua:3: in function <table: 0000021A3F2B0C10>")
+local otherAddr = stackAt("TestAddon", "Grid.lua", 7, "Interface/AddOns/CallerA/a.lua:3: in function <table: 00000F00BA4D1234>")
+eq(Sig.path("error", withAddr), Sig.path("error", otherAddr), "#57: the path ignores an address in a stack line")
+check(Sig.path("error", addrStackA) ~= Sig.path("error", addrStackB), "#57: and tells two callers apart")
+check(Sig.path("error", nil) == Sig.path("error", nil) and Sig.path("error", nil) ~= Sig.path("warning", nil),
+    "#57: no stack is one path a kind")
+
 -- Samples: first 2 kept, last 3 a ring, the rest counted.
 Store.Clear("all")
 for i = 1, 9 do WoW.clock = WoW.clock + 1; rec("sampled", nil, { uptime = i }) end
@@ -164,6 +200,7 @@ dp.first[2].versions = { TestAddon = {} }
 dp.last = "nope"
 dp.attribution = { suspect = { addon = {} } }
 dp.sessionCount = -1
+dp.callPathsPartial = "yes"
 WoW.reset()
 local ns5 = loadAddon({ db = saved })
 local q = ns5.Store.Get(did)
@@ -180,6 +217,7 @@ eq(next(q.first[1].versions), nil, "a non-string captured version dropped")
 eq(#q.last, 0, "a non-table ring rebuilt")
 eq(q.attribution, nil, "a damaged attribution dropped (the next occurrence reads it again)")
 eq(q.sessionCount, 1, "a bad session count reset")
+eq(q.callPathsPartial, nil, "#57: a junk lower-bound flag dropped")
 local okD, details = pcall(ns5.UI.Details, q)
 check(okD, "the window shows it: " .. tostring(not okD and details or ""))
 damagedRec(ns5.Store)
@@ -188,6 +226,64 @@ eq(#q.callPaths, 1, "with its call path")
 check(q.attribution and q.attribution.suspect, "and a fresh attribution")
 local okR, md = pcall(ns5.Report.Render, ns5.Report.ForProblem(q))
 check(okR and md, "and a report renders: " .. tostring(not okR and md or ""))
+
+-- #57: problems saved before paths followed the stack. Their old keys held the raw message and
+-- can't be converted: rebuilt from the kept samples, a lower bound when the old record held
+-- more than that rebuilds, once.
+WoW.reset()
+local nsOld = loadAddon()
+nsOld.Store.MAX_NEW_PER_SESSION = math.huge
+local function oldRec(S, message, stack)
+    S.record({ kind = "error", tier = "full", provider = "native", stackOrigin = "error", message = message,
+        stack = stack, at = WoW.clock, key = nsOld.Signature.messageKey("error", message) })
+end
+local oldA = stackAt("TestAddon", "Old.lua", 4, "Interface/AddOns/CallerA/a.lua:3: in function f")
+local oldB = stackAt("TestAddon", "Old.lua", 4, "Interface/AddOns/CallerB/b.lua:9: in function g")
+local oldC = stackAt("TestAddon", "Old.lua", 4, "Interface/AddOns/CallerC/c.lua:5: in function h")
+oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: old two paths table: 0000021A3F2B0C10", oldA)
+oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: old two paths table: 00000F00BA4D1234", oldA)
+oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: old two paths table: 000001234ABCDEF0", oldB)
+oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: old one path", oldA)
+oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: old overflow", oldA)
+oldRec(nsOld.Store, "Interface/AddOns/TestAddon/Old.lua:4: already keyed", oldA)
+local oldDB = BugsyDB
+local function oldNamed(S, t)
+    for id, q in pairs(S.db and S.db().problems or oldDB.problems) do if q.title:find(t, 1, true) then return q, id end end
+end
+local two, twoId = oldNamed(nsOld.Store, "old two paths")
+two.pathAlgo, two.callPaths = nil, { "e1", "e2", "e3" }           -- three exact keys: one per address
+local one, oneId = oldNamed(nsOld.Store, "old one path")
+one.pathAlgo, one.callPaths = nil, { "e4" }
+local over, overId = oldNamed(nsOld.Store, "old overflow")
+over.pathAlgo, over.callPaths, over.callPathsOverflow = nil, { "e5" }, 4
+local keyed, keyedId = oldNamed(nsOld.Store, "already keyed")
+keyed.callPaths = { "kept as it is" }
+WoW.reset()
+local nsNew = loadAddon({ db = oldDB })
+local P = nsNew.Signature
+local two2 = nsNew.Store.Get(twoId)
+eq(#two2.callPaths, 2, "#57: an old problem's paths rebuilt from its samples: two")
+eq(two2.callPaths[1], P.path("error", oldA), "#57: keyed by the stack")
+eq(two2.callPaths[2], P.path("error", oldB), "#57: the second caller")
+eq(two2.callPathsPartial, true, "#57: the old record held more: a lower bound")
+eq(two2.pathAlgo, P.PATH_ALGO, "#57: and it says how its paths are keyed now")
+eq(nsNew.Report.ForProblem(two2).problem.callPathsPartial, true, "#57: the report says it")
+check(nsNew.UI.Details(two2):find("Reached by at least 2 call paths", 1, true), "#57: the details say at least")
+local one2 = nsNew.Store.Get(oneId)
+eq(#one2.callPaths, 1, "#57: an old single path: one")
+eq(one2.callPathsPartial, nil, "#57: nothing lost: not a lower bound")
+local over2 = nsNew.Store.Get(overId)
+eq(over2.callPathsOverflow, nil, "#57: an old overflow is dropped")
+eq(over2.callPathsPartial, true, "#57: and makes it a lower bound")
+eq(nsNew.Store.Get(keyedId).callPaths[1], "kept as it is", "#57: a problem keyed by this rule is left alone")
+oldRec(nsNew.Store, "Interface/AddOns/TestAddon/Old.lua:4: old two paths table: 0000000000ABCDEF", oldA)
+eq(#two2.callPaths, 2, "#57: a later repeat through a known caller adds no path")
+oldRec(nsNew.Store, "Interface/AddOns/TestAddon/Old.lua:4: old two paths table: 0000000000ABCDE0", oldC)
+eq(#two2.callPaths, 3, "#57: a new caller adds one")
+local saved2 = BugsyDB
+WoW.reset()
+local nsAgain = loadAddon({ db = saved2 })
+eq(#nsAgain.Store.Get(twoId).callPaths, 3, "#57: rebuilt once: the next load keeps the paths")
 
 -- Frame lines in the shapes measured on Forever (Fable review, finding 1) -----------------
 local P = ns3.Signature

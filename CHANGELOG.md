@@ -37,6 +37,11 @@
   catching errors itself again. Now the status and new reports say so once it's back. If that
   addon takes over again, Bugsy waits for an error to come through it before saying it still
   receives them.
+- **"Reached by N call paths" counts callers, not message variants.** An error whose message
+  names an object's address counted a new call path for each address, even from the same caller,
+  and could show "more than 20 call paths" for one. Now only a different stack is a different
+  path. Errors saved before this update are counted again from the occurrences Bugsy kept, and
+  say "at least" when some of their history can't be recovered.
 - **Another addon's broken error-handler replacement can't break Bugsy's catching.** If the
   check of which handler is installed fails, Bugsy counts it as an internal failure and still
   records the error and passes it on.

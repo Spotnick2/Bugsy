@@ -259,9 +259,16 @@ evidence, so a re-capture of the same error always yields the same signature.
 - **Exact signature**: kind + the message + the 12 stack lines, hashed.
 - **Grouping signature** (g1): kind + `addressless(message)` + the **first location** (the faulting
   line), else the first stack line, else nothing. One bug reached from different callers is one
-  problem; the problem counts its distinct exact signatures ("reached by N call paths", up to 20).
+  problem; the problem counts its distinct call paths ("reached by N call paths", up to 20).
   Two faults with the same message at the same line merge: that is the same line failing the same
   way, and their exact signatures stay distinct in the samples.
+- **Call-path key** (`p1`, #57): kind + `addressless` of the 12 stack lines, hashed: the stack
+  alone, never the message, so one caller whose messages differ by an object address is one
+  path, and a genuinely different caller is another. A stack not captured is one path a kind.
+  A problem saved before `p1` (its paths keyed by the exact signature, so by the raw message)
+  can't be converted: at load its paths are rebuilt once from the samples kept (the first 2 and
+  the last 3), and when the old record held more than that rebuilds (or had overflowed), the
+  count is a lower bound: `callPathsPartial`, "at least N call paths" in the details.
 - `addressless` replaces exactly these (Lua patterns, applied in order): `0x%x%x%x%x+` → `0x?`;
   for each of `table`, `function`, `userdata`, `thread`: `<word>: %x%x%x%x%x%x%x%x+` → `<word>: ?`;
   `builtin: %x%x%x%x%x%x%x%x+` → `builtin: ?`. Eight hex digits or more, so ordinary text such as
@@ -296,7 +303,8 @@ older problem. Folding variants (one line, messages differing only in digits) is
 **A problem keeps**: id (its grouping signature + `sigAlgo`), kind, title, message key, `count`
 (with `countIncomplete` when a collector seed made it a lower bound), `unconfirmedRepeats`,
 `firstSeen`, `lastSeen`, `firstSession`, `lastSession`, `sessionCount`, `recentSessions` (the last
-3 distinct sessions it was seen in, for the session filters), `callPaths` (≤ 20 exact signatures),
+3 distinct sessions it was seen in, for the session filters), `callPaths` (≤ 20 call-path keys, `pathAlgo` naming their rule; `callPathsPartial` when a
+lower bound),
 `addons` (≤ 8 involved addons with their `versions`, ≤ 10 versions each, then `addonsOverflow`),
 the **first 2** occurrences and the **last 3** in full (`sampledOut` counts the rest), `muted`,
 and the player's notes if a report was prepared (each answer ≤ 1 KB). A later message-only or

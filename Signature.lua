@@ -127,6 +127,16 @@ function Sig.messageKey(kind, message)
     return Sig.hash(kind .. "\n" .. Sig.addressless(message:sub(1, Sig.KEY_HEAD)))
 end
 
+-- The call-path key (#57): which stack reached the line, whatever the message says. The
+-- signature lines alone, without addresses, so one caller seen with two object addresses
+-- in its message is one path, and a genuinely different caller is another. A stack not
+-- captured (nil, restricted) is one "no stack" path. PATH_ALGO names the rule: a problem
+-- whose paths were keyed by another one is rebuilt at load (Store).
+Sig.PATH_ALGO = "p1"
+function Sig.path(kind, stack)
+    return Sig.hash(kind .. "\npath\n" .. Sig.addressless(concat(Sig.lines(stack), "\n")))
+end
+
 -- kind: a fixed kind; message, stack: readable strings, or nil when restricted or
 -- not captured. Returns exact, group, restrictedBucket (bool).
 function Sig.compute(kind, message, stack)

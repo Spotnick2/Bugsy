@@ -179,6 +179,7 @@ function Report.ForProblem(p, answers)
         unconfirmedRepeats = p.unconfirmedRepeats, firstSeen = p.firstSeen, lastSeen = p.lastSeen,
         firstSession = p.firstSession, lastSession = p.lastSession, sessionCount = p.sessionCount,
         recentSessions = copy(p.recentSessions), callPaths = #p.callPaths, callPathsMore = (p.callPathsOverflow or 0) > 0 or nil,
+        callPathsPartial = p.callPathsPartial,
         versions = versions, addonsOverflow = p.addonsOverflow, groupSignature = p.id,
         messageKey = p.messageKey, muted = p.muted, restricted = p.restricted, sampledOut = p.sampledOut,
     }
