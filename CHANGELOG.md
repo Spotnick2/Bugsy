@@ -6,6 +6,10 @@
   on whichever addon called it, or on nobody. It now points at Bugsy, and its report goes to
   Bugsy's page. Bugsy is also in the addon list of "Report a problem", for a Bugsy problem that
   shows no error. Errors from other addons are attributed as before.
+- **A damaged or oversized history no longer slows Bugsy down.** When Bugsy loads errors saved by
+  an older or damaged copy, it keeps them within the same limits as new ones: at most 300 problems
+  (the oldest go first, as usual), five examples a problem, and error text cut to the usual length.
+  The JSON report counts what was left out.
 
 - **A [View] link in the chat line.** When Bugsy catches a new problem, its chat line now ends
   with [View]: click it to open Bugsy's window on that problem, without typing a command.
