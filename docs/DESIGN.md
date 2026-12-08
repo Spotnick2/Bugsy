@@ -75,10 +75,17 @@ locale, with no once-per-addon limit and no takeover window to double-count (Fab
 the window opens, `geterrorhandler() ~= ourHandler` means only "the handler changed" (P11 checks
 the comparison is reliable). It is a transition, not a verdict: the mode becomes displaced, and
 the next real error reaching our handler makes it chained. A late replacement between checks is
-seen at the next drain or window open. Then Bugsy tries once to go in front (below). Bugsy records a
-transition only when the current handler differs from the last one recorded:
+seen at the next drain or window open. Then Bugsy tries once to go in front (below). A wrapper
+that later **gives our entry point back** (it restores the handler it had saved) ends displaced or
+chained at the next check: our handler installed again is native, our front installed again is
+front, still passing on to the handler it replaced (#47). Nothing is installed or tried for it,
+and the transition is recorded with `action = "restored"`. The evidence that errors came
+through that wrapper is dropped with it: the same function installed again is displaced until an
+error reaches us through it again. Bugsy records a
+transition only when the current handler differs from the last one recorded, from the same read
+of the handler that set the mode:
 `handlerChanges` keeps the last 5 `{ at, afterAddon, action }` (`action = "front"` for our own
-front installation) and counts older ones in
+front installation, `"restored"` for an entry point given back) and counts older ones in
 `handlerChangesDropped`. It enters collector mode only when the collector's global exists
 **and** its API checks out: `GetDB`, `GetErrorByID` and `GetSessionId` are functions, and so is
 `EventRegistry.RegisterCallback`. It never claims the new handler *is* the collector's; the status
@@ -89,7 +96,11 @@ when `GetErrorCallstackHeight()` is a number at that moment: the client has an e
 (measured, FOREVER-PROBE §7: nil for a direct `geterrorhandler()(msg)` call and for `xpcall`). A
 nil-height call, typically a library holding our original handler, is recorded and changes
 neither the mode nor the evidence a check reads. While our front is installed the mode stays
-front. Collector mode is never left from a handler.
+front. Collector mode is never left from a handler. Liveness runs under its own `pcall`, inside
+the handler's guard (#53): its getters are the client's or an addon's replacement, and one that
+throws is an internal failure, never an error out of Bugsy's handler. The call goes on
+(capture, and the front's pass-on, once, with every argument), and it runs outside the capture
+body, so the measured levels hold.
 
 **Front (D14; Codex design review, three rounds, 2026-11-17).** An addon that wraps the handler can
 keep some errors for itself or stop passing errors on (measured in the owner's setup, §7). So,

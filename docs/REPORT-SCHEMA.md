@@ -36,7 +36,7 @@ client            { flavor ("forever"), version ("1.60.1"), build ("70959"), int
 capture           { mode ("native" | "collector" | "displaced" | "chained" | "front"),
                                      -- at preparation time; it does not describe older samples
                                      -- (each occurrence's `entry` says how it arrived)
-                    handlerChanges = [ { at, afterAddon, action ("front" | absent) } ],
+                    handlerChanges = [ { at, afterAddon, action ("front" | "restored" | absent) } ],
                     handlerChangesDropped,                           -- last 5
                     limits = [ "<text>" ],                           -- what the mode cannot do
                     localsEnabled,

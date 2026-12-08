@@ -276,4 +276,205 @@ local d = ns.Bugsy.Diagnostics("plain")
 eq(d.mode, "front", "Diagnostics: the mode")
 eq(d.fronted, true, "and that the front is installed")
 
+-- 12. #53: a liveness getter that throws stays inside Bugsy's guard, on both entry points.
+local realGet = geterrorhandler
+local function throwOnce()
+    local armed = true
+    geterrorhandler = function()
+        if armed then armed = false; error("getter exploded") end
+        return realGet()
+    end
+end
+-- Native.
+ns, C, Store = fresh()
+eq(C.state.mode, "native", "native to start")
+local failures = C.state.failures
+throwOnce()
+local okR = pcall(WoW.raise, "getter fails natively")
+geterrorhandler = realGet
+check(okR, "native: the handler returns, no error out of it")
+eq(C.state.failures, failures + 1, "native: an internal failure is recorded")
+eq(C.state.busy, false, "native: not left busy")
+drain()
+eq(count(Store, "getter fails natively"), 1, "native: the error itself is still recorded")
+WoW.raise("next native delivery")
+drain()
+eq(count(Store, "next native delivery"), 1, "native: the next delivery is accepted")
+-- Front: the pass-on still gets the original arguments, once.
+ns, C, Store = fresh()
+W = installWrapper()
+C.check("HostAddon")
+eq(C.state.mode, "front", "front to start")
+failures = C.state.failures
+local wCalls0 = W.calls
+throwOnce()
+WoW.errorHeight = 3
+local okF = pcall(C.front, "getter fails in front", "arg2", "arg3")
+geterrorhandler = realGet
+check(okF, "front: returns, no error out of it")
+eq(C.state.failures, failures + 1, "front: an internal failure is recorded")
+eq(W.calls - wCalls0, 1, "front: the next handler is called once")
+eq(W.nargs, 2, "with the original extra arguments")
+eq(C.state.busy, false, "front: not left busy")
+eq(C.state.passing, false, "nor left passing")
+drain()
+eq(count(Store, "getter fails in front"), 1, "front: the error is recorded once")
+WoW.raise("next front delivery")
+drain()
+eq(count(Store, "next front delivery"), 1, "front: the next delivery is accepted")
+eq(W.calls - wCalls0, 2, "and passed on")
+
+-- 13. #47: a wrapper that gives our entry point back: the mode follows what is installed,
+-- with no second capture and no takeover attempt.
+local sets = 0
+local function countSets() seterrorhandler = function(fn) sets = sets + 1; return realSet(fn) end end
+local function lastAction(nsX)
+    local ch = nsX.Capture.state.changes
+    return ch[#ch] and ch[#ch].action
+end
+-- native -> displaced -> native (front off).
+ns, C, Store = fresh({ db = { format = 1, settings = { front = false } } })
+W = installWrapper()
+C.check("WrapAddon")
+eq(C.state.mode, "displaced", "displaced while the wrapper holds the handler")
+countSets(); sets = 0
+realSet(W.prev)                                     -- the wrapper gives ours back
+C.check("WrapAddon")
+eq(C.state.mode, "native", "native -> displaced -> native: native again")
+eq(lastAction(ns), "restored", "the change is recorded as a restore")
+eq(ns.Bugsy.Status(), "catching errors itself", "the status says so")
+check(not ns.Model.Health().text:find("interrupted", 1, true), "the footer no longer says interrupted")
+eq(ns.Report.ForProblem({ first = {}, last = {}, callPaths = {} }).capture.mode, "native", "and new reports say native")
+WoW.raise("after a restore")
+drain()
+eq(count(Store, "after a restore"), 1, "an error after it: recorded once")
+C.check("Later")
+eq(sets, 0, "no handler set: nothing taken over")
+eq(C.state.frontTried, false, "no front attempt")
+seterrorhandler = realSet
+-- native -> chained -> native, after a real delivery through the wrapper.
+ns, C, Store = fresh({ db = { format = 1, settings = { front = false } } })
+W = installWrapper()
+C.check("WrapAddon")
+WoW.raise("through the wrapper")
+eq(C.state.mode, "chained", "a delivery through it: chained")
+drain()
+eq(count(Store, "through the wrapper"), 1, "recorded once")
+countSets(); sets = 0
+realSet(W.prev)
+local wBefore = W.calls
+WoW.raise("after the chain")                        -- the next error: its drain checks
+drain()
+eq(C.state.mode, "native", "native -> chained -> native: native again, at the next error's drain")
+eq(lastAction(ns), "restored", "recorded as a restore")
+eq(count(Store, "after the chain"), 1, "recorded once")
+eq(W.calls, wBefore, "the wrapper isn't in the path any more")
+eq(sets, 0, "no handler set")
+seterrorhandler = realSet
+-- A restored front: front -> displaced -> chained -> front.
+ns, C, Store = fresh()
+W = installWrapper()
+C.check("HostAddon")
+eq(C.state.mode, "front", "front ahead of the first wrapper")
+W2 = installWrapper()
+C.check("LaterAddon")
+WoW.raise("through the later wrapper")
+eq(C.state.mode, "chained", "a delivery through the later wrapper: chained")
+countSets(); sets = 0
+realSet(W2.prev)                                    -- the later wrapper gives the front back
+C.check("LaterAddon")
+eq(C.state.mode, "front", "the restored front: front again")
+eq(C.state.nextHandler, W.fn, "still passing on to the handler it replaced")
+eq(lastAction(ns), "restored", "recorded as a restore")
+check(ns.Bugsy.Status():find("ahead of another addon", 1, true), "the status says so")
+local w1, w2 = W.calls, W2.calls
+WoW.raise("after the front came back")
+drain()
+eq(count(Store, "after the front came back"), 1, "recorded once")
+eq(W.calls - w1, 1, "passed on once")
+eq(W2.calls, w2, "the later wrapper isn't in the path")
+eq(sets, 0, "no handler set: no second front attempt")
+seterrorhandler = realSet
+-- The same wrapper takes over again after a restore: its earlier delivery is no evidence
+-- for this takeover (Codex P2 on #68). Displaced, until an error comes through it again.
+ns, C, Store = fresh({ db = { format = 1, settings = { front = false } } })
+W = installWrapper()
+C.check("WrapAddon")
+WoW.raise("through it once")
+eq(C.state.mode, "chained", "chained after a delivery through it")
+drain()
+realSet(W.prev)
+C.check("WrapAddon")
+eq(C.state.mode, "native", "native once it gives ours back")
+realSet(W.fn)                                       -- the very same function, again
+C.check("WrapAddon")
+eq(C.state.mode, "displaced", "the same wrapper again: displaced, not chained")
+check(not ns.Bugsy.Status():find("through another addon", 1, true), "the status doesn't claim errors arrive")
+WoW.raise("through it again")
+eq(C.state.mode, "chained", "its first delivery this time: chained again")
+drain()
+eq(count(Store, "through it again"), 1, "recorded once")
+-- A front given back, then the later wrapper again: displaced too.
+ns, C, Store = fresh()
+W = installWrapper()
+C.check("HostAddon")
+W2 = installWrapper()
+C.check("LaterAddon")
+WoW.raise("through the later one")
+drain()
+realSet(W2.prev)
+C.check("LaterAddon")
+eq(C.state.mode, "front", "front again")
+realSet(W2.fn)
+C.check("LaterAddon")
+eq(C.state.mode, "displaced", "the later wrapper again: displaced, not chained")
+-- The restore is recorded from the handler the check read (Codex P3 on #68): a getter that
+-- gives our handler once, then throws, still leaves the "restored" entry.
+ns, C, Store = fresh({ db = { format = 1, settings = { front = false } } })
+W = installWrapper()
+C.check("WrapAddon")
+realSet(W.prev)
+local reads = 0
+geterrorhandler = function()
+    reads = reads + 1
+    if reads > 1 then error("getter exploded on the second read") end
+    return realGet()
+end
+local okC = pcall(C.check, "WrapAddon")
+geterrorhandler = realGet
+check(okC, "the check reads the handler once")
+eq(C.state.mode, "native", "native again")
+eq(lastAction(ns), "restored", "and the restore is recorded")
+-- A change to another handler is recorded from the same read too.
+ns, C, Store = fresh({ db = { format = 1, settings = { front = false } } })
+local changes0 = #C.state.changes
+local other = function() end
+realSet(other)
+reads = 0
+geterrorhandler = function()
+    reads = reads + 1
+    if reads > 1 then error("getter exploded on the second read") end
+    return realGet()
+end
+okC = pcall(C.check, "OtherAddon")
+geterrorhandler = realGet
+check(okC, "a takeover: the handler is read once")
+eq(#C.state.changes, changes0 + 1, "and recorded")
+eq(C.state.mode, "displaced", "displaced")
+-- And the front transition, from the read that verified it: the check's read and the
+-- front attempt's own, then a getter that throws.
+ns, C, Store = fresh()
+W = installWrapper()
+reads = 0
+geterrorhandler = function()
+    reads = reads + 1
+    if reads > 2 then error("getter exploded on the third read") end
+    return realGet()
+end
+okC = pcall(C.check, "HostAddon")
+geterrorhandler = realGet
+check(okC, "the front attempt: recorded from the read that verified it")
+eq(C.state.mode, "front", "front")
+eq(lastAction(ns), "front", "and the front transition is recorded")
+
 done("test_front")

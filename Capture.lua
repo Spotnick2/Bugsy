@@ -329,6 +329,8 @@ Capture._body = body
 -- mode is never left from here.
 local function liveness()
     if S.mode == "collector" then return end
+    -- Called through alive() only: the getters below are the client's, or an addon's
+    -- replacement, and may throw (#53).
     local eh = G("GetErrorCallstackHeight")
     local h = eh and eh()
     if type(h) ~= "number" or not Safe.readable(h) then return end
@@ -339,6 +341,14 @@ local function liveness()
     if current ~= Capture.handler and (S.mode == "displaced" or S.mode == "native" or S.mode == "front") then
         S.mode = "chained"
     end
+end
+
+-- Liveness inside the handler's guard (#53): a getter that throws is an internal failure,
+-- never an error out of Bugsy's handler, and the call goes on (capture, the pass-on).
+-- Outside `body`, so the measured stack levels are unchanged.
+local function alive()
+    local ok, err = pcall(liveness)
+    if not ok then fail(err) end
 end
 
 -- A call into Bugsy while the front passes an error on. The first call with that
@@ -412,7 +422,7 @@ function Capture.handler(msg)
     if S.passing then whilePassing(msg); return end
     if S.mode == "collector" then S.stats.nativeInCollector = S.stats.nativeInCollector + 1; return end
     if S.busy then S.nested = S.nested + 1; return end
-    liveness()
+    alive()
     if delivered(msg) then return end
     S.busy = true
     local ok, err = pcall(body, "error", msg)
@@ -434,7 +444,7 @@ function Capture.front(msg, ...)
     elseif S.busy then
         S.nested = S.nested + 1
     else
-        liveness()
+        alive()
         if not delivered(msg) then
             S.busy = true
             local ok, err = pcall(body, "error", msg, nil, "front")
@@ -672,8 +682,15 @@ end
 -- Install and watch -----------------------------------------------------------------
 
 -- Records a transition: only when the current handler differs from the last one recorded.
-local function noteChange(afterAddon, action)
-    local current = G("geterrorhandler") and G("geterrorhandler")()
+-- A caller that has already read the handler passes it (`observed`, which may be nil:
+-- hence the count), so the mode and the history use one observation (#47).
+local function noteChange(afterAddon, action, ...)
+    local current
+    if select("#", ...) > 0 then
+        current = ...
+    else
+        current = G("geterrorhandler") and G("geterrorhandler")()
+    end
     if current == S.lastHandler then return end
     S.lastHandler = current
     local list = S.changes
@@ -724,7 +741,7 @@ local function tryFront(current, afterAddon)
     local okG, now = pcall(get)
     if okG and now == Capture.front then
         S.mode = "front"
-        noteChange(afterAddon, "front")
+        noteChange(afterAddon, "front", now)
     else
         S.nextHandler = nil
     end
@@ -741,8 +758,20 @@ function Capture.check(afterAddon)
     if S.mode == "collector" then return S.mode end
     local get = G("geterrorhandler")
     local current = get and get()
+    -- #47: a wrapper that had replaced us gave our own entry point back. The mode follows
+    -- what is installed: native for our handler, front for our front (still passing on to
+    -- the handler it replaced). Nothing is installed or tried here. The evidence that an
+    -- error came through the wrapper is about that takeover only: the same function
+    -- installed again is "displaced" until an error reaches us through it again.
+    if (S.mode == "displaced" or S.mode == "chained")
+        and (current == Capture.handler or (current == Capture.front and S.nextHandler)) then
+        S.mode = current == Capture.handler and "native" or "front"
+        S.aliveVia = nil
+        noteChange(afterAddon, "restored", current)
+        return S.mode
+    end
     if current ~= Capture.handler and current ~= Capture.front and current ~= S.lastHandler then
-        noteChange(afterAddon)
+        noteChange(afterAddon, nil, current)
         -- an error already reached us through this very handler: chained, not displaced
         S.mode = (S.aliveVia == current) and "chained" or "displaced"
     end
