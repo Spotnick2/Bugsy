@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A [View] link in the chat line.** When Bugsy catches a new problem, its chat line now ends
+  with [View]: click it to open Bugsy's window on that problem, without typing a command.
+
 - **Bug reports say truthfully whether they include local variables.** What a report says now
   depends on what it actually holds, not on the setting today. Errors caught while locals were on
   keep them, and the report no longer says they're "off". Errors caught while locals were off say
@@ -45,6 +48,11 @@
   privacy note. Now only the evidence is replaced: messages, stacks, addon names, your answers.
   When the addon's web page has your name in it, the report leaves the link out instead of a
   broken one. Bugsy's window still shows it, for you to open.
+- **"Reached by N call paths" counts callers, not message variants.** An error whose message
+  names an object's address counted a new call path for each address, even from the same caller,
+  and could show "more than 20 call paths" for one. Now only a different stack is a different
+  path. Errors saved before this update are counted again from the occurrences Bugsy kept, and
+  say "at least" when some of their history can't be recovered.
 - **A report's summary and its texts always agree.** If the error happened again while you
   reviewed a report, the summary counted it but the report text didn't. Now both show the report
   as prepared, and change together when you edit your answers. When a report is too large to

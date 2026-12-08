@@ -63,6 +63,8 @@ problem           { id, kind ("error" | "warning" | "blocked" | "forbidden" | "h
                     sessionCount, recentSessions = [n, ≤ 3],
                     callPaths (n: distinct call paths kept, ≤ 20),
                     callPathsMore (bool: more distinct paths were seen than kept),
+                    callPathsPartial (true | absent: #57, counted before an update
+                                      and rebuilt from the samples kept, a lower bound),
                     versions = { [addon] = { [ver] = n } },     -- ≤ 8 addons × 10 versions
                     addonsOverflow,
                     groupSignature, messageKey, muted, restricted, noise (bool),
@@ -134,6 +136,9 @@ DESIGN §4 is the rule; in short:
 - Computed over the captured (cut) message and the first 12 stack lines, `[C]` and tail-call
   lines skipped.
 - `exactSignature = H(kind \n message \n lines)`;
+- the call-path key (#57; counted in `problem.callPaths`, not exported)
+  `= H(kind \n "path" \n addressless(lines))`: one caller is one path whatever the message's
+  addresses;
   `groupSignature = H(kind \n addressless(message) \n firstLocation)`;
   `messageKey = H(kind \n addressless(head512(message)))`.
 - Restricted message, readable stack: `H(kind \n "restricted" \n firstLocation)`. Both restricted:

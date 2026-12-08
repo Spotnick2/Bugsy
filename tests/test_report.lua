@@ -514,8 +514,12 @@ local function unlisted(t, node, path, out)
     end
     return out
 end
-local fullR = Report.ForProblem(problemTitled("lost a bag"), { description = "d", expected = "e", steps = "s",
+local guardP = problemTitled("lost a bag")
+guardP.callPathsPartial = true               -- #57: a problem whose old paths were rebuilt, a lower bound
+local fullR = Report.ForProblem(guardP, { description = "d", expected = "e", steps = "s",
     noVisibleProblem = true, addon = "TestAddon" })
+guardP.callPathsPartial = nil
+eq(fullR.problem.callPathsPartial, true, "#57: (the report carries callPathsPartial)")
 fullR.occurrences[1].breadcrumbs = { frozenAt = "error", fromSeq = 1, toSeq = 2, lost = 0,
     items = { { seq = 1, at = 1, addon = "TestAddon", text = "t", data = { k = 1 } } } }
 fullR.occurrences[1].context = { observed = "drain", changedSinceError = false, values = { TestAddon = { k = 1 } } }

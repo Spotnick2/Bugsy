@@ -179,6 +179,7 @@ function Report.ForProblem(p, answers)
         unconfirmedRepeats = p.unconfirmedRepeats, firstSeen = p.firstSeen, lastSeen = p.lastSeen,
         firstSession = p.firstSession, lastSession = p.lastSession, sessionCount = p.sessionCount,
         recentSessions = copy(p.recentSessions), callPaths = #p.callPaths, callPathsMore = (p.callPathsOverflow or 0) > 0 or nil,
+        callPathsPartial = p.callPathsPartial,
         versions = versions, addonsOverflow = p.addonsOverflow, groupSignature = p.id,
         messageKey = p.messageKey, muted = p.muted, restricted = p.restricted, sampledOut = p.sampledOut,
     }
@@ -319,7 +320,7 @@ Report.REDACT_SHAPE = {
         id = "fixed", kind = "fixed", title = "text", count = "fixed", countIncomplete = "fixed",
         unconfirmedRepeats = "fixed", firstSeen = "fixed", lastSeen = "fixed", firstSession = "fixed",
         lastSession = "fixed", sessionCount = "fixed", recentSessions = { ["#"] = "fixed" },
-        callPaths = "fixed", callPathsMore = "fixed", versions = DATA, addonsOverflow = "fixed",
+        callPaths = "fixed", callPathsMore = "fixed", callPathsPartial = "fixed", versions = DATA, addonsOverflow = "fixed",
         groupSignature = "fixed", messageKey = "fixed", muted = "fixed", restricted = "fixed",
         noise = "fixed", sampledOut = "fixed", addon = "text",
     },
