@@ -45,6 +45,7 @@ else. This repo is MIT.
 ```powershell
 pwsh tests\run.ps1                 # luac -p + every tests\test_*.lua, through WowTestKit (tests\kit.pin),
                                    # then tests\test_deploy.ps1 (Windows: deploy.ps1 into temp folders)
+                                   # and tests\test_release_job.sh (the release step, a fake gh)
 pwsh Tools\deploy.ps1              # copy !Bugsy into _forever_\Interface\AddOns
 pwsh Tools\deploy.ps1 -Probe       # ...and BugsyProbe (deploys ..\ForeverProbe first)
 ```
@@ -62,7 +63,10 @@ adversarial review (Codex via `/codex-consult`; Fable as a second, independent p
 - CurseForge (project **1812842**, `X-Curse-Project-ID`) builds its file from the tag, through
   its webhook. No CurseForge key lives here.
 - CI's `release` job publishes the zip `check` built and checked as a GitHub Release, with
-  `release.json` (`tests/release_files.sh`, the template, unchanged).
+  `release.json` (`tests/release_files.sh` and the `release` job: the template's, unchanged). It
+  publishes a draft only once both assets are up, and a retry (Run workflow, `publish: github`)
+  completes what a failed run left (#48); `tests/test_release_job.sh` runs that step against a
+  fake `gh`.
 - CI's `wago` job uploads the same zip to Wago Addons (project **mKOajgNx**, `X-Wago-ID`; the
   `WAGO_API_TOKEN` repo secret, set from the owner's secrets file).
 

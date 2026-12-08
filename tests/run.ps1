@@ -37,4 +37,31 @@ if ($IsWindows) {
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot "test_deploy.ps1")
     if ($LASTEXITCODE -ne 0) { $code = 1 }
 }
+
+# The release job's publishing step against a fake gh (#48). It needs bash 4, jq, node and
+# Python; on Windows, Git's bash (a bare `bash` can be WSL's). CI runs it as its own step.
+$bash = "bash"
+if ($IsWindows) {
+    # git.exe is in Git\cmd or Git\mingw64\bin, depending on the PATH: look up for usr\bin\bash.exe
+    $bash = $null
+    $git = (Get-Command git -ErrorAction SilentlyContinue).Source
+    $dir = if ($git) { Split-Path $git } else { $null }
+    while ($dir -and -not $bash) {
+        $try = Join-Path $dir "usr\bin\bash.exe"
+        if (Test-Path -LiteralPath $try) { $bash = $try }
+        $dir = Split-Path $dir
+    }
+}
+if ($bash -and (Get-Command $bash -ErrorAction SilentlyContinue) -and (Get-Command jq -ErrorAction SilentlyContinue) -and
+    (Get-Command node -ErrorAction SilentlyContinue)) {
+    # Git's bash finds its coreutils (mktemp, grep...) in its own folder, not always on the PATH
+    $path = $env:PATH
+    $env:PATH = (Split-Path $bash) + [IO.Path]::PathSeparator + $path
+    try {
+        & $bash (Join-Path $PSScriptRoot "test_release_job.sh")
+        if ($LASTEXITCODE -ne 0) { $code = 1 }
+    } finally { $env:PATH = $path }
+} else {
+    Write-Host "test_release_job: skipped (needs Git's bash, jq and node)"
+}
 exit $code
