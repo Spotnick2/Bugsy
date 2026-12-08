@@ -37,6 +37,9 @@
   catching errors itself again. Now the status and new reports say so once it's back. If that
   addon takes over again, Bugsy waits for an error to come through it before saying it still
   receives them.
+- **Errors caught while the game loads respect your local variables setting.** With local
+  variables turned on, errors caught before Bugsy finished loading, and those read from another
+  error collector at startup, still came without them. Now they follow your setting from the start.
 - **Errors caught just before a reload or logout are no longer lost.** Bugsy stored errors a
   moment after catching them, so a reload or a logout right after a burst lost the last few, and
   an error from another addon while the game was closing was never stored. Now Bugsy stores

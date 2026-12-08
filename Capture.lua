@@ -941,6 +941,22 @@ end
 ns._test = ns._test or {}
 ns._test.Capture = Capture
 
+-- The saved locals setting, before our ADDON_LOADED (#55): an error caught while our files
+-- load, and a collector's errors read at install, follow the player's choice instead of the
+-- default. LoadSavedVariablesFirst makes BugsyDB readable at file scope (P5, measured on
+-- 70959). Only an explicit `true` in a table of the format Store adopts turns locals on:
+-- a first install, another format or junk reads as off, as Store.adopt reads it. Read with
+-- rawget, never throws; ADDON_LOADED replaces this table with the adopted settings.
+function Capture.savedLocals(saved)
+    if type(saved) ~= "table" or rawget(saved, "format") ~= ns.DB_FORMAT then return false end
+    local s = rawget(saved, "settings")
+    return type(s) == "table" and rawget(s, "locals") == true
+end
+do
+    local ok, on = pcall(Capture.savedLocals, G("BugsyDB"))
+    S.settings = { locals = ok and on == true }
+end
+
 -- Installed as soon as this file has loaded: an error in any later file of ours,
 -- or of an addon loading after us, is caught.
 Capture.install()

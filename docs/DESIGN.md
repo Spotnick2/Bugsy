@@ -255,6 +255,12 @@ that had work pending from one that didn't. The order of those events and whethe
 survive is P16 (`shutdown`, rev 2).
 Handled errors from the library wake it through the bridge (§11). Errors before our `ADDON_LOADED` stay in the in-memory queue; the drain does nothing
 until the saved table is adopted, then merges them (P5 checks timer behaviour during load).
+**The locals setting before `ADDON_LOADED`** (#55): `LoadSavedVariablesFirst` makes `BugsyDB`
+readable at file scope (P5, measured), so `Capture.lua` reads the saved setting just before it
+installs the handler. An error while our files load, and the errors of a collector already loaded
+(read at install), follow the player's choice. Only an explicit `true` in a table of our format
+turns locals on; a first install, another format or junk reads as off, as `Store.adopt` reads it.
+`ADDON_LOADED` then puts the adopted settings in its place.
 
 ## 4. Incidents and grouping
 

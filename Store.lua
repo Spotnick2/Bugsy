@@ -7,7 +7,7 @@ local Safe, API, Sig, Capture, Attr, Context = ns.Safe, ns.API, ns.Signature, ns
 local Store = {}
 ns.Store = Store
 
-Store.FORMAT = 1
+Store.FORMAT = ns.DB_FORMAT
 Store.MAX_PROBLEMS = 300
 Store.MAX_MUTES = 200
 Store.FIRST, Store.LAST = 2, 3

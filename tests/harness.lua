@@ -12,6 +12,8 @@ function tocFiles() return Kit.tocFiles(TOC) end
 function loadAddon(opts)
     opts = opts or {}
     local ns = {}
+    -- LoadSavedVariablesFirst (the TOC; P5, measured): the saved table is there before our files
+    BugsyDB = opts.db
     for _, file in ipairs(tocFiles()) do
         assert(loadfile((file:gsub("\\", "/"))))(ADDON_NAME, ns)
     end
