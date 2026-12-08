@@ -148,12 +148,49 @@ try {
         # Bugsy's deploy fails too, and -Probe stops before saying it's done.
         $fake = Join-Path $work "FakeForeverProbe"
         New-Item -ItemType Directory -Force -Path (Join-Path $fake "Tools") | Out-Null
-        Set-Content -LiteralPath (Join-Path $fake "Tools\deploy.ps1") -Value 'Write-Host "module refused"; exit 3'
+        Set-Content -LiteralPath (Join-Path $fake "Tools\deploy.ps1") -Value 'param([string]$AddOnsPath, [string]$Module); Write-Host "module refused"; exit 3'
         $env:FOREVERPROBE = $fake
         try { $out = & pwsh -NoProfile -File $Deploy -AddOnsPath $none -ProbeOnly 2>&1 | Out-String; $code = $LASTEXITCODE }
         finally { $env:FOREVERPROBE = $saved }
+        Check ($out -match "module refused") "probe: ForeverProbe's deploy ran"
         Check ($code -ne 0) "probe: a module ForeverProbe's deploy refuses fails the deploy (exit $code)"
         Check ($out -notmatch "/reload is enough") "probe: and it doesn't say /reload"
+
+        # A checkout from before -Module (Codex on #81): its deploy would take -Module as a
+        # stray argument, deploy the host only and exit 0. Refused before it runs.
+        $old = Join-Path $work "OldForeverProbe"
+        New-Item -ItemType Directory -Force -Path (Join-Path $old "Tools") | Out-Null
+        Set-Content -LiteralPath (Join-Path $old "Tools\deploy.ps1") -Value 'param([string]$AddOnsPath); New-Item -ItemType Directory -Force -Path (Join-Path $AddOnsPath "ForeverProbe") | Out-Null; exit 0'
+        $env:FOREVERPROBE = $old
+        try { $out = & pwsh -NoProfile -File $Deploy -AddOnsPath $none -ProbeOnly 2>&1 | Out-String; $code = $LASTEXITCODE }
+        finally { $env:FOREVERPROBE = $saved }
+        Check ($code -ne 0) "probe: a ForeverProbe without deploy -Module is refused (exit $code)"
+        Check ($out -match "no deploy -Module: update it") "probe: and it says to update ForeverProbe"
+        Check (@(Get-ChildItem -LiteralPath $none -Force).Count -eq 0) "probe: and its deploy never ran (nothing written)"
+
+        # A junction at BugsyProbe or ForeverProbe, or inside BugsyProbe: ForeverProbe's deploy
+        # sweeps those folders after copying, so it would delete the linked folder's files
+        # (Codex on #81). Refused before anything is written.
+        $env:FOREVERPROBE = $fp
+        foreach ($j in @(@{ label = "a junction at BugsyProbe"; link = "BugsyProbe" },
+                         @{ label = "a junction inside BugsyProbe"; link = "BugsyProbe\Sub" },
+                         @{ label = "a junction at ForeverProbe"; link = "ForeverProbe" })) {
+            $base = Join-Path $work ("probejunction-" + [guid]::NewGuid().ToString("N").Substring(0, 6))
+            $addons = Join-Path $base "AddOns"
+            $elsewhere = Join-Path $base "Elsewhere"
+            New-Item -ItemType Directory -Force -Path $elsewhere, (Join-Path $addons "BugsyProbe") | Out-Null
+            Set-Content -LiteralPath (Join-Path $elsewhere "Victim.lua") -Value "not the probe's"
+            $link = Join-Path $addons $j.link
+            if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force }
+            New-Item -ItemType Junction -Path $link -Target $elsewhere | Out-Null
+            try { & pwsh -NoProfile -File $Deploy -AddOnsPath $addons -ProbeOnly *> $null; $code = $LASTEXITCODE }
+            finally { $env:FOREVERPROBE = $fp }
+            Check ($code -ne 0) "probe: $($j.label) is refused (exit $code)"
+            Check (Test-Path -LiteralPath (Join-Path $elsewhere "Victim.lua")) "probe: $($j.label): the linked folder's file stays"
+            Check (@(Get-ChildItem -LiteralPath $elsewhere -Force).Count -eq 1) "probe: $($j.label): nothing is written into it"
+            Check (-not (Test-Path -LiteralPath (Join-Path $addons "ForeverProbe\ForeverProbe.toc"))) "probe: $($j.label): nothing is deployed"
+        }
+        $env:FOREVERPROBE = $saved
     } else {
         Write-Host "  skip the probe deploy: no ForeverProbe checkout at $fp"
     }
