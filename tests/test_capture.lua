@@ -410,5 +410,100 @@ local okJ, junkOn = pcall(en.Capture.savedLocals, "junk")
 check(okJ and junkOn == false, "#55: savedLocals: a string reads as off, without an error")
 local okS, setOn = pcall(en.Capture.savedLocals, { format = 1, settings = "on" })
 check(okS and setOn == false, "#55: savedLocals: settings not a table reads as off, without an error")
+-- #54: a session that ends with records and counts still in memory (a reload right after a
+-- burst). PLAYER_LOGOUT stores them before SavedVariables are written; no timer runs here.
+local function occurrences(nsX, title)
+    local n = 0
+    for _, q in ipairs(nsX.Store.List("all", true)) do
+        if q.title == title then n = n + q.count + (q.unconfirmedRepeats or 0) end
+    end
+    return n
+end
+WoW.reset()
+local lo = loadAddon()
+lo.Store.MAX_NEW_PER_SESSION = math.huge
+drain()
+for _ = 1, 70 do WoW.raise("a burst before the reload") end
+local q0, k0 = lo.Capture.pending()
+check(q0 > 0 and k0 > 0, "#54: records and a count entry are waiting (" .. q0 .. ", " .. k0 .. ")")
+eq(occurrences(lo, "a burst before the reload"), 0, "#54: none stored yet")
+-- the store's listeners (notice, sound, redraw) hear nothing from the end on (Codex on #70)
+local heard, linesBefore = 0, #WoW.lines
+lo.Store.OnChange(function() heard = heard + 1 end)
+WoW.fire("PLAYER_LOGOUT")
+local q1, k1 = lo.Capture.pending()
+eq(q1 + k1, 0, "#54: nothing left in memory after PLAYER_LOGOUT")
+eq(occurrences(lo, "a burst before the reload"), 70, "#54: all 70 stored, without a timer")
+-- another addon's logout handler failing after ours: stored at once, records and repeats
+WoW.raise("an error after our logout handler")
+eq(occurrences(lo, "an error after our logout handler"), 1, "#54: a later delivery is stored at once")
+for _, b in pairs(lo.Capture.buckets) do b.tokens = 0; b.at = WoW.now end
+WoW.raise("an error after our logout handler")
+eq(occurrences(lo, "an error after our logout handler"), 2, "#54: and a repeat past the budget too")
+eq((lo.Capture.pending()), 0, "#54: nothing waits")
+eq(heard, 0, "#54: no listener ran for what the end stored, inside the error handler or not")
+eq(#WoW.lines, linesBefore, "#54: no chat line")
+-- what the end found, saved for the next session (P16 checks its run left work pending)
+local le = BugsyDB.lastExit
+eq(le and le.session, BugsyDB.session, "#54: lastExit: this session")
+eq(le.events[1], "PLAYER_LOGOUT", "#54: lastExit: the first event")
+eq(le.records, q0, "#54: lastExit: the records waiting at the first flush")
+eq(le.counts, k0, "#54: lastExit: and the count entries")
+eq(le.late, 2, "#54: lastExit: the two deliveries after it")
+WoW.fire("ADDONS_UNLOADING", false)
+eq(BugsyDB.lastExit.events[2], "ADDONS_UNLOADING", "#54: lastExit: the later event too")
+eq(BugsyDB.lastExit.records, q0, "#54: lastExit: still what the first flush found")
+-- the next session reads what was written, once: nothing replayed, nothing counted twice
+local saved = BugsyDB
+WoW.reset()
+local after = loadAddon({ db = saved })
+drain()
+eq(occurrences(after, "a burst before the reload"), 70, "#54: the next session has the 70, once")
+eq(occurrences(after, "an error after our logout handler"), 2, "#54: and the later ones")
+eq(after.Capture.pending(), 0, "#54: and nothing to replay")
+eq(BugsyDB.lastExit.records, q0, "#54: the next session reads the previous end's lastExit")
+eq(BugsyDB.lastExit.session, BugsyDB.session - 1, "#54: from the previous session")
+WoW.raise("a new problem in the next session")
+drain()
+check(heard == 0 and #WoW.lines > linesBefore, "#54: the next session's notices work (a new store)")
+for _, junk in ipairs({ "x", { session = 1, records = -1, counts = 0, late = 0 }, { records = 1, counts = 0, late = 0 } }) do
+    saved = BugsyDB
+    saved.lastExit = junk
+    WoW.reset()
+    local j = loadAddon({ db = saved })
+    eq(j.Store.db().lastExit, nil, "#54: a malformed lastExit is dropped")
+end
+
+-- ADDONS_UNLOADING stores them too (whichever of the two comes last).
+WoW.reset()
+local un = loadAddon()
+drain()
+WoW.raise("before ADDONS_UNLOADING")
+WoW.fire("ADDONS_UNLOADING", false)
+eq(occurrences(un, "before ADDONS_UNLOADING"), 1, "#54: ADDONS_UNLOADING stores what waits")
+
+-- Bounded: a full queue and a full count map in one pass, each entry once.
+WoW.reset()
+local full = loadAddon()
+full.Store.MAX_NEW_PER_SESSION = math.huge
+drain()
+local fullSink = full.Capture.sink
+full.Capture.sink = nil                       -- nothing drains while they fill
+for i = 1, 200 do
+    for _, b in pairs(full.Capture.buckets) do b.tokens = b.rate end
+    WoW.raise(word(i))
+end
+for _, b in pairs(full.Capture.buckets) do b.tokens = 0; b.at = WoW.now end
+for i = 201, 300 do WoW.raise(word(i)) end
+local fq, fk = full.Capture.pending()
+eq(fq, 200, "#54: a full queue")
+eq(fk, 100, "#54: and a full count map")
+local ops = 0
+-- each costs 1 ms: the per-frame time budget (4 ms) doesn't apply to the last pass
+full.Capture.sink = { record = function(r) ops = ops + 1; WoW.ms = WoW.ms + 1; return fullSink.record(r) end,
+    count = function(...) ops = ops + 1; WoW.ms = WoW.ms + 1; return fullSink.count(...) end }
+WoW.fire("PLAYER_LOGOUT")
+eq(ops, 300, "#54: 300 operations in one pass, each entry once")
+eq(#full.Store.List("all", true), 300, "#54: all 300 problems stored")
 
 done("test_capture")
