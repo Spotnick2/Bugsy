@@ -9,8 +9,9 @@
         pwsh Tools/deploy.ps1 -Probe        # ...and BugsyProbe
         pwsh Tools/deploy.ps1 -ProbeOnly    # just BugsyProbe
 
-    BugsyProbe is a ForeverProbe module, so -Probe and -ProbeOnly deploy the
-    ForeverProbe checkout first ($env:FOREVERPROBE, else ..\ForeverProbe).
+    BugsyProbe is a ForeverProbe module: -Probe and -ProbeOnly run the ForeverProbe
+    checkout's deploy ($env:FOREVERPROBE, else ..\ForeverProbe) with -Module, which
+    deploys the host, then the checked module, its TOC stamped and its globals linted.
         pwsh Tools/deploy.ps1 -AddOnsPath "D:\...\_forever_\Interface\AddOns"
 #>
 
@@ -84,20 +85,17 @@ function Deploy-Addon {
 }
 
 function Deploy-Probe {
-    # The host first: BugsyProbe has ## Dependencies: ForeverProbe.
+    # ForeverProbe's own deploy, -Module (#41, PROBES.md step 3): the host, then BugsyProbe,
+    # after checking it (its TOC depends on ForeverProbe, every listed file is there and inside
+    # the folder, luac -p). A refused module copies nothing, the host included. The copy's TOC
+    # is stamped with the commit, the module's globals are linted (warnings), and files the
+    # TOC no longer lists are removed.
     if (-not (Test-Path -LiteralPath (Join-Path $ForeverProbe "Tools\deploy.ps1"))) {
         Write-Error "ForeverProbe checkout not found at $ForeverProbe (or set `$env:FOREVERPROBE)"
         exit 1
     }
-    & pwsh -NoProfile -File (Join-Path $ForeverProbe "Tools\deploy.ps1") -AddOnsPath $AddOnsPath
-    if ($LASTEXITCODE -ne 0) { Write-Error "ForeverProbe deploy refused; BugsyProbe was not touched"; exit 1 }
-    $dest = Join-Path $AddOnsPath "BugsyProbe"
-    Write-Host "Deploying BugsyProbe -> $dest" -ForegroundColor Cyan
-    New-Item -ItemType Directory -Force -Path $dest | Out-Null
-    Get-ChildItem -LiteralPath (Join-Path $RepoRoot "Tools\BugsyProbe") -File | ForEach-Object {
-        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dest $_.Name) -Force
-        Write-Host "  $($_.Name)"
-    }
+    & pwsh -NoProfile -File (Join-Path $ForeverProbe "Tools\deploy.ps1") -AddOnsPath $AddOnsPath -Module (Join-Path $RepoRoot "Tools\BugsyProbe")
+    if ($LASTEXITCODE -ne 0) { Write-Error "probe deploy refused (ForeverProbe's deploy -Module said why)"; exit 1 }
 }
 
 if (-not $ProbeOnly) { Deploy-Addon }
