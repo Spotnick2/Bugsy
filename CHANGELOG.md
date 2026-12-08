@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A [View] link in the chat line.** When Bugsy catches a new problem, its chat line now ends
+  with [View]: click it to open Bugsy's window on that problem, without typing a command.
+
 - **Bug reports say truthfully whether they include local variables.** What a report says now
   depends on what it actually holds, not on the setting today. Errors caught while locals were on
   keep them, and the report no longer says they're "off". Errors caught while locals were off say
@@ -40,6 +43,16 @@
 - **Errors caught while the game loads respect your local variables setting.** With local
   variables turned on, errors caught before Bugsy finished loading, and those read from another
   error collector at startup, still came without them. Now they follow your setting from the start.
+- **Replacing your names no longer changes a report's own fields.** A character named like a word
+  Bugsy writes itself, such as "Bugsy", had that word replaced too, in the report's header and its
+  privacy note. Now only the evidence is replaced: messages, stacks, addon names, your answers.
+  When the addon's web page has your name in it, the report leaves the link out instead of a
+  broken one. Bugsy's window still shows it, for you to open.
+- **"Reached by N call paths" counts callers, not message variants.** An error whose message
+  names an object's address counted a new call path for each address, even from the same caller,
+  and could show "more than 20 call paths" for one. Now only a different stack is a different
+  path. Errors saved before this update are counted again from the occurrences Bugsy kept, and
+  say "at least" when some of their history can't be recovered.
 - **Errors caught just before a reload or logout are no longer lost.** Bugsy stored errors a
   moment after catching them, so a reload or a logout right after a burst lost the last few, and
   an error from another addon while the game was closing was never stored. Now Bugsy stores

@@ -79,7 +79,13 @@ function UI.Details(p)
         when(p.firstSeen), when(p.lastSeen), p.sessionCount or 1, (p.sessionCount or 1) == 1 and "" or "s"))
     if p.unconfirmedRepeats then add(("+%d more with the same message (stack not captured)"):format(p.unconfirmedRepeats)) end
     if (p.callPathsOverflow or 0) > 0 then add(("Reached by more than %d call paths"):format(#p.callPaths))
-    elseif #p.callPaths > 1 then add(("Reached by %d call paths"):format(#p.callPaths)) end
+    elseif p.callPathsPartial then
+        -- #57: paths counted before an update, rebuilt from the samples kept: a lower bound,
+        -- said even for one (Codex on #73)
+        add(("Reached by at least %d call path%s"):format(#p.callPaths, #p.callPaths == 1 and "" or "s"))
+    elseif #p.callPaths > 1 then
+        add(("Reached by %d call paths"):format(#p.callPaths))
+    end
     local a = p.attribution or {}
     add("")
     add("Named by WoW: " .. (a.named and (a.named.addon .. " (" .. a.named.source .. ")") or "none"))
@@ -964,6 +970,17 @@ end
 function UI.ShowProblem(id)
     ensure()
     state.view, state.selected = "problems", id
+    frame:Show()
+    UI.Refresh()
+end
+
+-- The chat notice's [View] (#74): the window on This session, nothing searched (a search
+-- could hide the new problem and select another), the problem selected. A problem since
+-- cleared or hidden leaves the list's own selection. Only ever from the player's click.
+function UI.ShowNew(id)
+    ensure()
+    state.view, state.tab, state.query, state.selected = "problems", "session", "", id
+    if frame.search then frame.search:setValue("") end
     frame:Show()
     UI.Refresh()
 end

@@ -156,6 +156,34 @@ end
 
 local function optCount(v) return isCount(v) and v or nil end
 
+-- Call paths keyed by an older rule (#57: before PATH_ALGO, by the exact signature, which
+-- holds the raw message, so one caller with two object addresses counted twice). The old
+-- keys can't be converted: the paths are rebuilt from the samples kept (the first 2 and the
+-- last 3), and when the old record held more than that rebuilds, the count is a lower bound
+-- (`callPathsPartial`), never a guess either way. Once per problem: it then has PATH_ALGO.
+local function rekeyPaths(p)
+    if p.pathAlgo == Sig.PATH_ALGO then return end
+    -- The old keys were exact signatures. The rebuilt count is complete only when each old key
+    -- is one of a kept sample's exact signatures (so its stack is known) and none overflowed;
+    -- otherwise a lower bound (Codex on #73: comparing counts called a complete one partial).
+    local paths, seen, known = {}, {}, {}
+    for _, list in ipairs({ p.first, p.last }) do
+        for _, s in ipairs(list) do
+            if type(s.exactSignature) == "string" then known[s.exactSignature] = true end
+            local key = Sig.path(p.kind, Safe.text(s.stack))
+            if not seen[key] and #paths < Store.CALL_PATHS then seen[key] = true; paths[#paths + 1] = key end
+        end
+    end
+    local partial = (p.callPathsOverflow or 0) > 0
+    for _, old in ipairs(p.callPaths) do
+        if not known[old] then partial = true end
+    end
+    p.callPaths = paths
+    p.callPathsOverflow = nil
+    p.callPathsPartial = partial or nil
+    p.pathAlgo = Sig.PATH_ALGO
+end
+
 local function repairProblem(p)
     if #p.title > Store.TITLE_MAX then p.title = p.title:sub(1, Store.TITLE_MAX) end
     if not optStr(p.sigAlgo, 8) then p.sigAlgo = nil end
@@ -171,10 +199,12 @@ local function repairProblem(p)
     end
     p.recentSessions = cleanList(p.recentSessions, Store.RECENT_SESSIONS, optCount, true)
     p.callPaths = cleanList(p.callPaths, Store.CALL_PATHS, function(v) return isStr(v, 64) and v or nil end)
+    p.callPathsPartial = p.callPathsPartial == true or nil
     p.addons = cleanList(p.addons, Store.ADDONS, cleanAddon)
     p.first = cleanList(p.first, Store.FIRST, cleanSample)
     p.last = cleanList(p.last, Store.LAST, cleanSample, true)
     p.attribution = cleanAttribution(p.attribution)
+    rekeyPaths(p)
 end
 Store._repair = repairProblem
 
@@ -339,9 +369,9 @@ local function noteSession(p, session)
     end
 end
 
-local function noteCallPath(p, exact)
-    for _, e in ipairs(p.callPaths) do if e == exact then return end end
-    if #p.callPaths < Store.CALL_PATHS then p.callPaths[#p.callPaths + 1] = exact
+local function noteCallPath(p, path)
+    for _, e in ipairs(p.callPaths) do if e == path then return end end
+    if #p.callPaths < Store.CALL_PATHS then p.callPaths[#p.callPaths + 1] = path
     else p.callPathsOverflow = (p.callPathsOverflow or 0) + 1 end   -- occurrences on paths not kept, not paths
 end
 
@@ -435,7 +465,7 @@ function Store.record(rec)
         if text then title = firstLine(text)
         elseif bucket then title = "Restricted errors: details unavailable (may be unrelated)"
         else title = "Restricted message at " .. (Sig.where(Sig.lines(stackText)) or "?") end
-        p = { id = group, sigAlgo = Sig.ALGO, kind = kind, title = title, messageKey = rec.key,
+        p = { id = group, sigAlgo = Sig.ALGO, pathAlgo = Sig.PATH_ALGO, kind = kind, title = title, messageKey = rec.key,
             restricted = text == nil or nil, bucket = bucket or nil,
             count = 0, firstSeen = rec.at or now, lastSeen = rec.at or now,
             firstSession = session, lastSession = session, sessionCount = 1, recentSessions = {},
@@ -451,7 +481,7 @@ function Store.record(rec)
     if at > p.lastSeen then p.lastSeen = at end
     if at < p.firstSeen then p.firstSeen = at end
     noteSession(p, session)
-    noteCallPath(p, exact)
+    noteCallPath(p, Sig.path(kind, stackText))   -- #57: the stack, not the raw message
     local versions = noteAddons(p, involvedNames(attr))
     p.attribution = attr                    -- the latest reading; samples keep the evidence
 
