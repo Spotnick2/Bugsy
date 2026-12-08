@@ -240,7 +240,8 @@ is empty (a record may make the problem a count adds to), the drain transfers co
 at a time: each is taken out of the map before its transfer, so it is transferred once (a failure
 drops that entry and counts it, never replays it) and a repeat arriving later starts a new entry.
 What the budget leaves waits for the next pass. **The session's end** (#54): at `PLAYER_LOGOUT`
-and `ADDONS_UNLOADING`, the last events before the client writes SavedVariables (a reload, a
+and `ADDONS_UNLOADING` (measured order, P16: `ADDONS_UNLOADING` first, then `PLAYER_LOGOUT`; the
+client writes SavedVariables after both), the last events before that write (a reload, a
 logout, an exit), no timer will fire again, so `Capture.finish` drains everything still in
 memory in one pass with no time budget, bounded by the caps (200 records + 100 count entries).
 From then on each scheduling drains at once instead of arming a timer, so an error from another
