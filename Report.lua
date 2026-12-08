@@ -374,6 +374,30 @@ function Report.Redact(r, ids, realm)
         end
         return s
     end
+    -- A link names the player more ways than text does (Codex on #69): percent-encoded
+    -- (%C3%89lodie) and in any case (github.com/karuzo). It is checked as it is, decoded, and
+    -- lowercased against the lowercased names (a "+" for a space needs nothing: each word of a
+    -- name matches on its own). A false match only leaves
+    -- the link out of the report; the window still shows it.
+    local lowered = {}
+    for i, id in ipairs(ids) do
+        lowered[i] = { full = type(id.full) == "string" and id.full:lower() or id.full,
+            realm = type(id.realm) == "string" and id.realm:lower() or nil }
+    end
+    local lowerSubs = substitutions(lowered)
+    local function decode(s)
+        return (s:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+    end
+    local function named(url)
+        for _, form in ipairs({ url, decode(url) }) do
+            if fix(form) ~= form then return true end
+            local low = form:lower()
+            for _, sub in ipairs(lowerSubs) do
+                if low:find(sub[1]) then used[sub[3]] = true; return true end
+            end
+        end
+        return false
+    end
     local function walk(t, node, depth)
         if depth > 12 then return end
         local rename, withheld = {}, {}
@@ -382,7 +406,7 @@ function Report.Redact(r, ids, realm)
             local rule = node and (node[k] or (type(k) == "number" and node["#"])) or nil
             if type(v) == "string" then
                 if rule == "url" then
-                    if fix(v) ~= v then withheld[#withheld + 1] = k end
+                    if named(v) then withheld[#withheld + 1] = k end
                 elseif rule ~= "fixed" then
                     t[k] = fix(v)
                 end

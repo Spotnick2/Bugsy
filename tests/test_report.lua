@@ -473,6 +473,21 @@ WoW.addons[1].meta["X-Website"] = "https://example.org/testaddon"
 local plainOut = Model.Render(Model.NewDraft("problem", problemTitled("lost a bag").id))
 eq(parseJson(plainOut.json).destination.url, "https://example.org/testaddon", "#44: a link without a name stays")
 eq(parseJson(plainOut.json).destination.urlWithheld, nil, "#44: and isn't said withheld")
+-- A name in other forms (Codex on #69): percent-encoded, in lower case, with + for a space.
+local function withheldFor(url, ids)
+    local r44 = { destination = { known = true, url = url, source = "toc" } }
+    Report.Redact(r44, ids)
+    return r44.destination.url == nil and r44.destination.urlWithheld == true, r44
+end
+check(withheldFor("https://example.com/characters/%C3%89lodie", { { full = "Élodie" } }), "#44: a percent-encoded name: withheld")
+check(withheldFor("https://example.com/characters/%c3%89lodie", { { full = "Élodie" } }), "#44: lower-case hex digits too")
+check(withheldFor("https://github.com/dara/TestAddon", { { full = "Dara Fen" } }), "#44: a name in lower case: withheld")
+check(withheldFor("https://example.com/?who=Dara+Fen", { { full = "Dara Fen" } }), "#44: + for a space: withheld")
+check(withheldFor("https://example.com/%44ara", { { full = "Dara" } }), "#44: an encoded ASCII letter: withheld")
+local kept44, r44 = withheldFor("https://example.com/darkness/addon", { { full = "Dara" } })
+check(not kept44 and r44.destination.url == "https://example.com/darkness/addon", "#44: a word that only contains a name: kept")
+local _, rk = withheldFor("https://example.com/addon", { { full = "Dara" } })
+eq(rk.destination.url, "https://example.com/addon", "#44: a link without the name: kept as it is")
 WoW.addons[1].meta["X-Website"] = website
 
 -- #44: the shape lists every field a built report holds, so none is treated as data by mistake.
