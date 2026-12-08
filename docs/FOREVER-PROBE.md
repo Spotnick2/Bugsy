@@ -132,6 +132,7 @@ ships as "verified" until it is measured.
 | P12 | Clipboard and EditBox: does Ctrl+C from a read-only multi-line EditBox give back `\|` sequences, tabs, UTF-8 and a 60 KB text exactly as set? How long does `SetText` take for 64 KB? | Export fidelity |
 | P15 | Localization: on a non-English client, are the client-generated texts Bugsy matches translated? `(a secret ... value, while execution tainted by 'X')`, `tainted by 'X'`, `Auras cannot be accessed when secret`, `UNKNOWN ERROR`. Lua core messages and stack lines are expected to stay English. | Only explanations and the "named" attribution depend on them (D15); correctness must not |
 | P16 | The session's end (#54): in what order do `PLAYER_LOGOUT`, `ADDONS_UNLOADING` and `PLAYER_LEAVING_WORLD` fire on a `/reload` and on a full exit, and does each one's write to SavedVariables survive? Are errors raised in the last frame, and from another addon's logout handler, kept? | Whether Bugsy's final drain runs late enough, and nothing queued at the end is lost. `shutdown` rev 2: PASS needs Bugsy's `lastExit` from this run with records or counts waiting at its first flush, and `PLAYER_LOGOUT` delivered to the probe; else INCONCLUSIVE. Stop, Back or Skip disarm the errors. **Answered** (71309, 2026-12-08, `shutdown` rev 2, PASS twice): `PLAYER_LEAVING_WORLD`, then `ADDONS_UNLOADING`, then `PLAYER_LOGOUT`, on a reload and on an exit; every write survived, see below |
+| P17 | Look changes (#59): choosing the active look again, and alternating Forever and Pearl, in the client: does Bugsy create no frame after each look's first window, and does each look still draw fully? | The tests count `CreateFrame` against stubs; the client's own widgets (templates, scroll bars, LibGlass) are only seen in game. `looks` (rev 2) counts every `CreateFrame` while it changes the look itself through `/bugsy look` (10 same-look choices, 10 round trips), checks two windows in all, screenshots both looks and restores the player's look. **Answered** (71309, 2026-12-08, `looks` rev 2, PASS): no frame after each look's first window, both looks draw fully, see below |
 
 Added after Codex round 1:
 - **P2** also measures the real structure: the handler body inside `pcall`, the level computed in
@@ -574,3 +575,21 @@ frame until the session ended, and 5 more at its own `ADDONS_UNLOADING` and `PLA
   raise: Bugsy loads first, so its handler had already run. That is why the pass reads Bugsy's
   `lastExit` and not the probe's count (Codex on #70).
 - No Bugsy error in those sessions (`bugsy.ps1 -Addon !Bugsy`).
+
+### `looks` rev 2 (P17, #59): build 71309, 2026-12-08
+
+Run #998, Bugsy from the #59 branch (3bcb8b4) with a Glass addon loaded, so both appearances
+were offered.
+- **[game, 71309] Choosing the active look again creates nothing.** Forever chosen 10 times:
+  0 frames, the same window each time. Pearl chosen 10 times after its first window: 0 frames.
+- **[game, 71309] Each look builds its window once.** The first Pearl window took 138 frames
+  (its root, rows, report controls and LibGlass's widgets). The 10 Forever-Pearl round trips
+  that followed created 0 frames, with 2 windows in all.
+- **[game, 71309] The player's look was put back** (own look, then Follow).
+- **[game, 71309] Both looks draw fully.** The screenshots `looks-forever` and `looks-pearl`
+  show the header, the look button naming the look, the tabs, the search box, the list, the
+  details pane with its empty state and the footer, with nothing doubled or missing. Pearl's
+  glass is translucent, so the world shows faintly through it. The owner switched looks by hand
+  afterwards and answered that each draws fully.
+- Each change wrote its "the window's look is ..." chat line, as the step said it would.
+- No Bugsy error in that session (`bugsy.ps1 -Addon !Bugsy`).

@@ -43,6 +43,7 @@ local Glass, glassPreset, glassMinor
 local glassBroken             -- a glass build failed this session: Forever from then on
 local buildReason             -- why a wanted glass look wasn't built ("library-too-old", ...)
 local failures = {}           -- bounded: { op, text, at }
+local glassByPreset = {}      -- one LibGlass instance per preset, reused (#59)
 
 ------------------------------------------------------------
 -- Palettes (one per look; Theme.C is the current one)
@@ -116,6 +117,7 @@ end
 
 local function newGlass(preset)
     if Glass and glassPreset == preset then return Glass end
+    if glassByPreset[preset] then return glassByPreset[preset] end
     local lib, why, minor = libGlass()
     if not lib then return nil, why, minor end
     local ok, inst = pcall(lib.New, lib, { preset = preset })
@@ -127,6 +129,7 @@ local function newGlass(preset)
         if type(inst[fn]) ~= "function" then return nil, "library-too-old", minor end
     end
     if type(inst.SIZES) ~= "table" or type(inst.SIZES.thin_small) ~= "table" then return nil, "library-too-old", minor end
+    glassByPreset[preset] = inst
     return inst, nil, minor
 end
 
@@ -142,6 +145,11 @@ function Theme.Choice()
 end
 
 function Theme.Effective() return effective end
+-- What a window is built in: "forever", or "glass:" and the preset (#59). Two looks with
+-- the same appearance draw the same window, so a change between them rebuilds nothing.
+function Theme.Appearance()
+    return effective == "glass" and ("glass:" .. tostring(glassPreset)) or "forever"
+end
 function Theme.Following() return following end
 function Theme.Glass() return effective == "glass" and Glass or nil end
 function Theme.Failures() return failures end
@@ -226,9 +234,9 @@ function Theme.SetChoice(choice)
     else
         return false
     end
-    local before = effective
     Theme.Decide()
-    if ns.UI and ns.UI.Rebuild then ns.UI.Rebuild(before) end
+    -- The window again only if its appearance changed (#59): UI.Rebuild compares.
+    if ns.UI and ns.UI.Rebuild then ns.UI.Rebuild() end
     if ns.Options and ns.Options.Refresh then ns.Options.Refresh() end
     return true
 end
@@ -419,7 +427,7 @@ end
 Theme._test = {
     reset = function()
         effective, following, Glass, glassPreset, glassMinor, glassBroken, buildReason = "forever", false, nil, nil, nil, nil, nil
-        failures = {}
+        failures, glassByPreset = {}, {}
         Theme.C = FOREVER
     end,
 }

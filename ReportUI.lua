@@ -550,5 +550,14 @@ end
 function ReportUI.frame() return ns.UI.frame() end
 function ReportUI.view() return view end
 
+-- A window built earlier is published again (a look change back, #59): its report view
+-- is the one refreshed from now on, its addon list closed as a new window's is.
+function ReportUI.Use(f)
+    local v = f and f.views and f.views.report
+    if not v then return end
+    view = v
+    if v.pickerPanel then v.pickerPanel:Hide() end
+end
+
 ns._test = ns._test or {}
 ns._test.ReportUI = ReportUI
