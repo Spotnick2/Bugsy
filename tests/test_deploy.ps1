@@ -108,6 +108,109 @@ try {
         Check (@(Get-ChildItem -LiteralPath $elsewhere -Force).Count -eq 1) "$($j.label): nothing is written into it"
         Check (-not (Test-Path -LiteralPath (Join-Path $addons "!Bugsy\$Toc"))) "$($j.label): nothing is deployed"
     }
+
+    # The probe through ForeverProbe's deploy -Module (#41): the host, then BugsyProbe, checked,
+    # its TOC stamped, a file its TOC doesn't list removed. Needs the ForeverProbe checkout.
+    $fp = if ($env:FOREVERPROBE) { $env:FOREVERPROBE } else { Join-Path (Split-Path -Parent $RepoRoot) "ForeverProbe" }
+    if (Test-Path -LiteralPath (Join-Path $fp "Tools\deploy.ps1")) {
+        $addons = Join-Path $work "probe\AddOns"
+        New-Item -ItemType Directory -Force -Path (Join-Path $addons "BugsyProbe") | Out-Null
+        Set-Content -LiteralPath (Join-Path $addons "BugsyProbe\Stale.lua") -Value "stale"
+        $saved = $env:FOREVERPROBE
+        $env:FOREVERPROBE = $fp
+        try { & pwsh -NoProfile -File $Deploy -AddOnsPath $addons -ProbeOnly *> $null; $code = $LASTEXITCODE }
+        finally { $env:FOREVERPROBE = $saved }
+        Check ($code -eq 0) "probe: -ProbeOnly succeeds (exit $code)"
+        Check (Test-Path -LiteralPath (Join-Path $addons "ForeverProbe\ForeverProbe.toc")) "probe: the host is deployed first"
+        $probeToc = Join-Path $RepoRoot "Tools\BugsyProbe\BugsyProbe.toc"
+        $listed = @(Get-Content -LiteralPath $probeToc | ForEach-Object { $_.Trim() } |
+            Where-Object { $_ -ne "" -and $_ -notmatch "^#" })
+        $missing = @($listed | Where-Object {
+            $to = Join-Path $addons "BugsyProbe\$_"
+            -not (Test-Path -LiteralPath $to) -or
+                (Get-FileHash -LiteralPath $to).Hash -ne (Get-FileHash -LiteralPath (Join-Path $RepoRoot "Tools\BugsyProbe\$_")).Hash
+        })
+        Check ($listed.Count -gt 0 -and $missing.Count -eq 0) "probe: the $($listed.Count) files its TOC lists, as in the repo$(if ($missing.Count) { ': missing or different ' + ($missing -join ', ') })"
+        $copiedToc = Join-Path $addons "BugsyProbe\BugsyProbe.toc"
+        Check ((Test-Path -LiteralPath $copiedToc) -and (Select-String -LiteralPath $copiedToc -Pattern "^## X-FP-Commit: " -Quiet)) "probe: its TOC is stamped by ForeverProbe's deploy (## X-FP-Commit)"
+        Check (-not (Test-Path -LiteralPath (Join-Path $addons "BugsyProbe\Stale.lua"))) "probe: a file its TOC doesn't list is removed"
+        Check (-not (Test-Path -LiteralPath (Join-Path $addons "!Bugsy"))) "probe: -ProbeOnly leaves !Bugsy alone"
+
+        $none = Join-Path $work "noprobe\AddOns"
+        New-Item -ItemType Directory -Force -Path $none | Out-Null
+        $env:FOREVERPROBE = Join-Path $work "NoForeverProbe"
+        try { & pwsh -NoProfile -File $Deploy -AddOnsPath $none -ProbeOnly *> $null; $code = $LASTEXITCODE }
+        finally { $env:FOREVERPROBE = $saved }
+        Check ($code -ne 0) "probe: no ForeverProbe checkout is refused (exit $code)"
+        Check (@(Get-ChildItem -LiteralPath $none -Force).Count -eq 0) "probe: and nothing is written"
+
+        # ForeverProbe's deploy refusing the module (a fake checkout whose deploy exits 3):
+        # Bugsy's deploy fails too, and -Probe stops before saying it's done.
+        $fake = Join-Path $work "FakeForeverProbe"
+        New-Item -ItemType Directory -Force -Path (Join-Path $fake "Tools") | Out-Null
+        Set-Content -LiteralPath (Join-Path $fake "Tools\deploy.ps1") -Value 'param([string]$AddOnsPath, [string]$Module); Write-Host "module refused"; exit 3'
+        $env:FOREVERPROBE = $fake
+        try { $out = & pwsh -NoProfile -File $Deploy -AddOnsPath $none -ProbeOnly 2>&1 | Out-String; $code = $LASTEXITCODE }
+        finally { $env:FOREVERPROBE = $saved }
+        Check ($out -match "module refused") "probe: ForeverProbe's deploy ran"
+        Check ($code -ne 0) "probe: a module ForeverProbe's deploy refuses fails the deploy (exit $code)"
+        Check ($out -notmatch "/reload is enough") "probe: and it doesn't say /reload"
+
+        # A relative FOREVERPROBE after a Set-Location in the same session (Codex on #81): the
+        # session's location and the process's folder differ, and the path is read against the
+        # session's, for the check and for the call alike.
+        $relBase = Join-Path $work "rel-fp\here"
+        $relAddons = Join-Path $work "rel-fp\AddOns"
+        $procDir = Join-Path $work "rel-fp\process\at\another\depth"   # so the relative path misses from here
+        New-Item -ItemType Directory -Force -Path $relBase, $relAddons, $procDir | Out-Null
+        $rel = [IO.Path]::GetRelativePath($relBase, (Resolve-Path -LiteralPath $fp).ProviderPath)
+        $env:FOREVERPROBE = $rel
+        Push-Location -LiteralPath $procDir    # the child process starts here
+        try {
+            $out = & pwsh -NoProfile -Command "Set-Location -LiteralPath '$relBase'; & '$Deploy' -AddOnsPath '$relAddons' -ProbeOnly; exit `$LASTEXITCODE" 2>&1 | Out-String
+            $code = $LASTEXITCODE
+        } finally { Pop-Location; $env:FOREVERPROBE = $saved }
+        Check ($code -eq 0) "probe: a relative FOREVERPROBE after Set-Location deploys (exit $code)$(if ($code) { ': ' + ($out.Trim() -split "`n" | Select-Object -Last 1) })"
+        Check (Test-Path -LiteralPath (Join-Path $relAddons "BugsyProbe\BugsyProbe.toc")) "probe: and BugsyProbe is there"
+
+        # A checkout from before -Module (Codex on #81): its deploy would take -Module as a
+        # stray argument, deploy the host only and exit 0. Refused before it runs.
+        $old = Join-Path $work "OldForeverProbe"
+        New-Item -ItemType Directory -Force -Path (Join-Path $old "Tools") | Out-Null
+        Set-Content -LiteralPath (Join-Path $old "Tools\deploy.ps1") -Value 'param([string]$AddOnsPath); New-Item -ItemType Directory -Force -Path (Join-Path $AddOnsPath "ForeverProbe") | Out-Null; exit 0'
+        $env:FOREVERPROBE = $old
+        try { $out = & pwsh -NoProfile -File $Deploy -AddOnsPath $none -ProbeOnly 2>&1 | Out-String; $code = $LASTEXITCODE }
+        finally { $env:FOREVERPROBE = $saved }
+        Check ($code -ne 0) "probe: a ForeverProbe without deploy -Module is refused (exit $code)"
+        Check ($out -match "no deploy -Module: update it") "probe: and it says to update ForeverProbe"
+        Check (@(Get-ChildItem -LiteralPath $none -Force).Count -eq 0) "probe: and its deploy never ran (nothing written)"
+
+        # A junction at BugsyProbe or ForeverProbe, or inside BugsyProbe: ForeverProbe's deploy
+        # sweeps those folders after copying, so it would delete the linked folder's files
+        # (Codex on #81). Refused before anything is written.
+        $env:FOREVERPROBE = $fp
+        foreach ($j in @(@{ label = "a junction at BugsyProbe"; link = "BugsyProbe" },
+                         @{ label = "a junction inside BugsyProbe"; link = "BugsyProbe\Sub" },
+                         @{ label = "a junction at ForeverProbe"; link = "ForeverProbe" })) {
+            $base = Join-Path $work ("probejunction-" + [guid]::NewGuid().ToString("N").Substring(0, 6))
+            $addons = Join-Path $base "AddOns"
+            $elsewhere = Join-Path $base "Elsewhere"
+            New-Item -ItemType Directory -Force -Path $elsewhere, (Join-Path $addons "BugsyProbe") | Out-Null
+            Set-Content -LiteralPath (Join-Path $elsewhere "Victim.lua") -Value "not the probe's"
+            $link = Join-Path $addons $j.link
+            if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force }
+            New-Item -ItemType Junction -Path $link -Target $elsewhere | Out-Null
+            try { & pwsh -NoProfile -File $Deploy -AddOnsPath $addons -ProbeOnly *> $null; $code = $LASTEXITCODE }
+            finally { $env:FOREVERPROBE = $fp }
+            Check ($code -ne 0) "probe: $($j.label) is refused (exit $code)"
+            Check (Test-Path -LiteralPath (Join-Path $elsewhere "Victim.lua")) "probe: $($j.label): the linked folder's file stays"
+            Check (@(Get-ChildItem -LiteralPath $elsewhere -Force).Count -eq 1) "probe: $($j.label): nothing is written into it"
+            Check (-not (Test-Path -LiteralPath (Join-Path $addons "ForeverProbe\ForeverProbe.toc"))) "probe: $($j.label): nothing is deployed"
+        }
+        $env:FOREVERPROBE = $saved
+    } else {
+        Write-Host "  skip the probe deploy: no ForeverProbe checkout at $fp"
+    }
 } finally {
     # Only the folder this test made, under the temp folder.
     if ((Test-Path -LiteralPath $work) -and $work.StartsWith($temp, [StringComparison]::OrdinalIgnoreCase) -and

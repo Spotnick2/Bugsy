@@ -9,8 +9,9 @@
         pwsh Tools/deploy.ps1 -Probe        # ...and BugsyProbe
         pwsh Tools/deploy.ps1 -ProbeOnly    # just BugsyProbe
 
-    BugsyProbe is a ForeverProbe module, so -Probe and -ProbeOnly deploy the
-    ForeverProbe checkout first ($env:FOREVERPROBE, else ..\ForeverProbe).
+    BugsyProbe is a ForeverProbe module: -Probe and -ProbeOnly run the ForeverProbe
+    checkout's deploy ($env:FOREVERPROBE, else ..\ForeverProbe) with -Module, which
+    deploys the host, then the checked module, its TOC stamped and its globals linted.
         pwsh Tools/deploy.ps1 -AddOnsPath "D:\...\_forever_\Interface\AddOns"
 #>
 
@@ -29,12 +30,11 @@ $AddOnsPath = (Resolve-Path -LiteralPath $AddOnsPath).ProviderPath
 $ForeverProbe = if ($env:FOREVERPROBE) { $env:FOREVERPROBE } else { Join-Path (Split-Path -Parent $RepoRoot) "ForeverProbe" }
 $Toc = "!Bugsy.toc"
 
-function Deploy-Addon {
-    $dest = Join-Path $AddOnsPath "!Bugsy"
-    Write-Host "Deploying Bugsy -> $dest" -ForegroundColor Cyan
-    # A junction or symbolic link at !Bugsy or anywhere in it would carry the copy and the
-    # stale-file sweep into another folder (Codex, #65): refuse before writing anything.
-    # (A link inside isn't followed by -Recurse, so it is listed, and caught, as itself.)
+# A junction or symbolic link at a deployed folder or anywhere in it would carry the copy and
+# the stale-file sweep into another folder (Codex, #65; for the probe's folders, Codex on #81):
+# refuse before writing anything. (A link inside isn't followed by -Recurse, so it is listed,
+# and caught, as itself.)
+function Assert-NoLinks([string]$dest) {
     if (Test-Path -LiteralPath $dest) {
         $top = Get-Item -LiteralPath $dest -Force
         $links = @($top) + @(if (-not ($top.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -46,6 +46,12 @@ function Deploy-Addon {
             exit 1
         }
     }
+}
+
+function Deploy-Addon {
+    $dest = Join-Path $AddOnsPath "!Bugsy"
+    Write-Host "Deploying Bugsy -> $dest" -ForegroundColor Cyan
+    Assert-NoLinks $dest
     New-Item -ItemType Directory -Force -Path $dest | Out-Null
     # The TOC is the list of what ships.
     $lua = @(Get-Content -LiteralPath (Join-Path $RepoRoot $Toc) | ForEach-Object { $_.Trim() } |
@@ -84,20 +90,32 @@ function Deploy-Addon {
 }
 
 function Deploy-Probe {
-    # The host first: BugsyProbe has ## Dependencies: ForeverProbe.
-    if (-not (Test-Path -LiteralPath (Join-Path $ForeverProbe "Tools\deploy.ps1"))) {
+    # ForeverProbe's own deploy, -Module (#41, PROBES.md step 3): the host, then BugsyProbe,
+    # after checking it (its TOC depends on ForeverProbe, every listed file is there and inside
+    # the folder, luac -p). A refused module copies nothing, the host included. The copy's TOC
+    # is stamped with the commit, the module's globals are linted (warnings), and files the
+    # TOC no longer lists are removed.
+    $fpDeploy = Join-Path $ForeverProbe "Tools\deploy.ps1"
+    if (-not (Test-Path -LiteralPath $fpDeploy)) {
         Write-Error "ForeverProbe checkout not found at $ForeverProbe (or set `$env:FOREVERPROBE)"
         exit 1
     }
-    & pwsh -NoProfile -File (Join-Path $ForeverProbe "Tools\deploy.ps1") -AddOnsPath $AddOnsPath
-    if ($LASTEXITCODE -ne 0) { Write-Error "ForeverProbe deploy refused; BugsyProbe was not touched"; exit 1 }
-    $dest = Join-Path $AddOnsPath "BugsyProbe"
-    Write-Host "Deploying BugsyProbe -> $dest" -ForegroundColor Cyan
-    New-Item -ItemType Directory -Force -Path $dest | Out-Null
-    Get-ChildItem -LiteralPath (Join-Path $RepoRoot "Tools\BugsyProbe") -File | ForEach-Object {
-        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dest $_.Name) -Force
-        Write-Host "  $($_.Name)"
+    # Absolute from here on: .NET's ParseFile reads a relative path against the process's
+    # folder, not this session's location, which Test-Path used (Codex on #81).
+    $fpDeploy = (Resolve-Path -LiteralPath $fpDeploy).ProviderPath
+    # A checkout from before -Module (ForeverProbe#47) would take it as a stray argument, deploy
+    # only the host and exit 0 (Codex on #81): read its parameters first.
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($fpDeploy, [ref]$null, [ref]$null)
+    $params = @(if ($ast.ParamBlock) { $ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath } })
+    if ($params -notcontains "Module") {
+        Write-Error "ForeverProbe at $ForeverProbe has no deploy -Module: update it (git pull) and deploy again"
+        exit 1
     }
+    # ForeverProbe's deploy sweeps both folders after copying: neither may be a link.
+    Assert-NoLinks (Join-Path $AddOnsPath "ForeverProbe")
+    Assert-NoLinks (Join-Path $AddOnsPath "BugsyProbe")
+    & pwsh -NoProfile -File $fpDeploy -AddOnsPath $AddOnsPath -Module (Join-Path $RepoRoot "Tools\BugsyProbe")
+    if ($LASTEXITCODE -ne 0) { Write-Error "probe deploy refused (ForeverProbe's deploy -Module said why)"; exit 1 }
 }
 
 if (-not $ProbeOnly) { Deploy-Addon }

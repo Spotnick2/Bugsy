@@ -47,7 +47,9 @@ pwsh tests\run.ps1                 # luac -p + every tests\test_*.lua, through W
                                    # then tests\test_deploy.ps1 (Windows: deploy.ps1 into temp folders)
                                    # and tests\test_release_job.sh (the release step, a fake gh)
 pwsh Tools\deploy.ps1              # copy !Bugsy into _forever_\Interface\AddOns
-pwsh Tools\deploy.ps1 -Probe       # ...and BugsyProbe (deploys ..\ForeverProbe first)
+pwsh Tools\deploy.ps1 -Probe       # ...and BugsyProbe, through ForeverProbe's deploy -Module
+                                   # (..\ForeverProbe or $env:FOREVERPROBE: the host, then the
+                                   # module checked, its TOC stamped, its globals linted)
 ```
 
 Mutation-test a new test: break the behaviour, see it go red.
