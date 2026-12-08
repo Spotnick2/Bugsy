@@ -2,10 +2,13 @@
 # The release job's "Create the GitHub Release" step (#48), run against a fake `gh` that
 # keeps one release's state in a folder: a fresh release, a retry after a run that failed
 # once the zip was up, a repeat once both assets exist, and the mismatches that must stop
-# a run. The script is read from .github/workflows/package-check.yml itself, so the test
-# runs the step CI runs. Needs bash 4, jq, node and python3 (or python).
+# a run. The script is read from the workflow itself, so the test runs the step CI runs:
+# .github/workflows/package-check.yml, or the file given (CI passes the workflow commit's,
+# Codex on #76). Needs bash 4, jq, node and python3 (or python).
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
+workflow=${1:-$here/.github/workflows/package-check.yml}
+test -f "$workflow" || { echo "no workflow at $workflow"; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 pass=0 fail=0
@@ -18,7 +21,7 @@ mkdir -p "$work/bin"
 printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$py" > "$work/bin/python3"
 
 # The step's script: the `run: |` block under "- name: Create the GitHub Release".
-"$py" - "$here/.github/workflows/package-check.yml" "$work/step.sh" <<'PY'
+"$py" - "$workflow" "$work/step.sh" <<'PY'
 import sys
 lines = open(sys.argv[1], encoding="utf-8").read().replace("\r\n", "\n").split("\n")
 i = next(k for k, l in enumerate(lines) if l.strip() == "- name: Create the GitHub Release")

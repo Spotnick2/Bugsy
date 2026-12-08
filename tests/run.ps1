@@ -52,16 +52,21 @@ if ($IsWindows) {
         $dir = Split-Path $dir
     }
 }
-if ($bash -and (Get-Command $bash -ErrorAction SilentlyContinue) -and (Get-Command jq -ErrorAction SilentlyContinue) -and
-    (Get-Command node -ErrorAction SilentlyContinue)) {
-    # Git's bash finds its coreutils (mktemp, grep...) in its own folder, not always on the PATH
+$ran = $false
+if ($bash -and (Get-Command $bash -ErrorAction SilentlyContinue)) {
     $path = $env:PATH
-    $env:PATH = (Split-Path $bash) + [IO.Path]::PathSeparator + $path
+    # Git's bash finds its coreutils (mktemp, grep...) in its own folder, not always on the PATH
+    if ($IsWindows) { $env:PATH = (Split-Path $bash) + [IO.Path]::PathSeparator + $path }
     try {
-        & $bash (Join-Path $PSScriptRoot "test_release_job.sh")
-        if ($LASTEXITCODE -ne 0) { $code = 1 }
+        # Every tool the fixture needs, looked up by the bash that runs it (Codex on #76): a
+        # missing one skips the fixture instead of failing the run.
+        & $bash -c 'command -v jq && command -v node && { command -v python3 || command -v python; }' > $null 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            $ran = $true
+            & $bash (Join-Path $PSScriptRoot "test_release_job.sh")
+            if ($LASTEXITCODE -ne 0) { $code = 1 }
+        }
     } finally { $env:PATH = $path }
-} else {
-    Write-Host "test_release_job: skipped (needs Git's bash, jq and node)"
 }
+if (-not $ran) { Write-Host "test_release_job: skipped (needs Git's bash, jq, node and Python)" }
 exit $code

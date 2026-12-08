@@ -69,11 +69,17 @@ jobs:
             lua5.1 "$f" || exit 1
           done
 
-      # The release job's publishing step, read from this file, against a fake gh (#48):
-      # a fresh release, a retry after a failure once the zip was up, a repeat, and the
-      # mismatches that must stop a run. jq, node and python3 are on the runner.
+      # The release job's publishing step against a fake gh (#48): a fresh release, a
+      # retry after a failure once the zip was up, a repeat, and the mismatches that must
+      # stop a run. jq, node and python3 are on the runner. The fixture and the workflow
+      # it reads are the workflow commit's (GITHUB_SHA), as for release_files.sh below: a
+      # manual run checks out the requested tag, whose tree may have neither (v0.1.0),
+      # and the step tested is the one this run's `release` job runs (Codex on #76).
       - name: The release step resumes (a fake gh)
-        run: bash tests/test_release_job.sh
+        run: |
+          git show "$GITHUB_SHA:tests/test_release_job.sh" > "$RUNNER_TEMP/test_release_job.sh"
+          git show "$GITHUB_SHA:.github/workflows/package-check.yml" > "$RUNNER_TEMP/package-check.yml"
+          bash "$RUNNER_TEMP/test_release_job.sh" "$RUNNER_TEMP/package-check.yml"
 
       # On a manual run GITHUB_REF is main, and the packager names the build
       # after whichever tag at HEAD it sorts first (release.sh 613-628 prefers
