@@ -349,8 +349,8 @@ so it stays muted when it comes back, unless 200 newer mutes have pushed it out 
 depends on table order. **A saved history is held to the same limits when it loads** (#50): over
 300 problems, the ones eviction would take leave in its order, counted in `stats.evicted`, before
 the rest are repaired; samples, lists and evidence strings are held to their capture caps (message,
-stack and locals cut as capture cuts them), a sample keeps only the fields the store writes, and a
-damaged list's excess is never read. What a load leaves out or cuts is counted in `stats.trimmed`
+stack and locals cut as capture cuts them), a sample and the attribution keep only the fields the store
+writes, and a damaged list's excess is never read. What a load leaves out or cuts is counted in `stats.trimmed`
 (a report's `lifetime.trimmed`); samples left out add to the problem's `sampledOut`. **Clear** removes problems (one, this session's, or all); the
 mute list survives a clear unless the player clears mutes too.
 

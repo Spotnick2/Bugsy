@@ -204,6 +204,42 @@ d = Store.adopt(t)
 eq(d.muteCount, Store.MAX_MUTES, "mutes held to their cap")
 eq(d.stats.trimmed, 5, "the extra mutes counted")
 
+-- Attribution rebuilt from Attr.attribute's fields (Codex on #80): a report copies it whole,
+-- so a saved extra on it, on named, on suspect or on a frame would reach the export.
+WoW.reset()
+local big, wide = string.rep("B", 70000), {}
+for i = 1, 5000 do wide[i] = "w" .. i end
+t = history(1)
+local frames = {}
+for i = 1, 30 do frames[i] = { folder = "F" .. i, host = i == 2 and "F1" or nil, library = i == 2 and "LibX" or nil, junk = big } end
+local evidence = { "heuristic: first addon frame from the top of the stack", big }
+for i = 1, 14 do evidence[#evidence + 1] = "e" .. i end
+t.problems.p001.attribution = { extra = big, wide = wide, inStack = frames,
+    named = { addon = "A", source = "ADDON_ACTION", blob = big },
+    suspect = { addon = "A", confidence = "medium", evidence = evidence, wide = wide, nested = { deep = big } } }
+local nsA = loadAddon({ db = t })
+local a = nsA.Store.Get("p001").attribution
+eq(a.extra, nil, "an extra key on the attribution is not kept")
+eq(a.wide, nil, "nor a wide table")
+eq(a.named.blob, nil, "named keeps addon and source only")
+check(a.named.addon == "A" and a.named.source == "ADDON_ACTION", "and keeps them")
+check(a.suspect.wide == nil and a.suspect.nested == nil, "suspect keeps its own fields only")
+check(a.suspect.addon == "A" and a.suspect.confidence == "medium", "and keeps them")
+eq(#a.suspect.evidence, 10, "its evidence to ten lines")
+eq(a.suspect.evidence[2], "e1", "an overlong evidence line dropped")
+eq(#a.inStack, 20, "the stack's frames to twenty")
+eq(a.inStack[1].junk, nil, "a frame keeps folder, library and host only")
+check(a.inStack[2].host == "F1" and a.inStack[2].library == "LibX", "and keeps them")
+r = nsA.Report.ForProblem(nsA.Store.Get("p001"))
+local json, fitted = nsA.Report.Fit(r)
+check(json and #json < 20000, "the report stays small: " .. tostring(json and #json))
+check(not nsA.Report.EvidenceLeftOut(fitted), "its real evidence kept, not the minimal fallback")
+check(not json:find("BBBB", 1, true), "none of the saved extras reach the JSON")
+eq(fitted.attribution.suspect.addon, "A", "the attribution is reported")
+local bad = history(1)
+bad.problems.p001.attribution = { named = { addon = { "not a string" }, source = "x" }, inStack = {} }
+eq(nsA.Store.adopt(bad).problems.p001.attribution, nil, "a damaged named drops the attribution, as before")
+
 -- The repaired history after a reload ------------------------------------------------------
 WoW.reset()
 t = history(301)

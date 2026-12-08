@@ -208,23 +208,31 @@ local function cleanAddon(a)
     return { name = a.name, versions = versions, versionCount = n }
 end
 
+-- Attribution as Attr.attribute writes it, rebuilt from those fields (Codex on #80): a report
+-- copies it whole, so a saved extra key on it, on named, on suspect or on a frame would
+-- otherwise reach the report at any size.
 local function cleanAttribution(a)
     if type(a) ~= "table" then return nil end
+    local out = {}
     local named, suspect = a.named, a.suspect
-    if named ~= nil and (type(named) ~= "table" or not isStr(named.addon, 200) or not isStr(named.source, 64)) then
-        return nil
+    if named ~= nil then
+        if type(named) ~= "table" or not isStr(named.addon, 200) or not isStr(named.source, 64) then return nil end
+        out.named = { addon = named.addon, source = named.source }
     end
     if suspect ~= nil then
         if type(suspect) ~= "table" or not isStr(suspect.addon, 200) or not isStr(suspect.confidence, 16)
             or not optStr(suspect.library, 200) then
             return nil
         end
-        suspect.evidence = cleanList(suspect.evidence, 10, str)
+        out.suspect = { addon = suspect.addon, confidence = suspect.confidence, library = suspect.library,
+            evidence = cleanList(suspect.evidence, 10, str) }
     end
-    a.inStack = cleanList(a.inStack, 20, function(f)
-        if type(f) == "table" and isStr(f.folder, 200) and optStr(f.library, 200) and optStr(f.host, 200) then return f end
+    out.inStack = cleanList(a.inStack, 20, function(f)
+        if type(f) == "table" and isStr(f.folder, 200) and optStr(f.library, 200) and optStr(f.host, 200) then
+            return { folder = f.folder, library = f.library, host = f.host }
+        end
     end)
-    return a
+    return out
 end
 
 local function optCount(v) return isCount(v) and v or nil end
