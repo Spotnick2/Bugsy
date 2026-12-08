@@ -193,16 +193,18 @@ end
 ------------------------------------------------------------
 
 -- Installed addons a player could report: loaded ones, plus `include` (a captured
--- problem's addon, loaded or not); Bugsy and Blizzard's own left out. Sorted by title.
+-- problem's addon, loaded or not); Blizzard's own left out. Bugsy is one of them, with its
+-- own version and destination (#56): a Bugsy problem that raised no error is reported here.
+-- Sorted by title.
 function M.AddonChoices(include)
     local out, seen = {}, {}
     for _, a in ipairs(API.AddOnList()) do
-        if (a.loaded or a.name == include) and a.name ~= ADDON and not a.name:match("^Blizzard_") then
+        if (a.loaded or a.name == include) and not a.name:match("^Blizzard_") then
             seen[a.name] = true
             out[#out + 1] = { name = a.name, title = M.Title(a.name), version = ns.Context.version(a.name), loaded = a.loaded }
         end
     end
-    if include and not seen[include] and include ~= ADDON then
+    if include and not seen[include] then
         out[#out + 1] = { name = include, title = M.Title(include), version = ns.Context.version(include), loaded = false }
     end
     table.sort(out, function(x, y) return x.title:lower() < y.title:lower() end)

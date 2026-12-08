@@ -15,19 +15,38 @@ Attr.KNOWN_LIBRARIES = {
 
 local function isBlizzard(folder) return folder:match("^Blizzard_") ~= nil end
 
+-- Bugsy's capture plumbing: the file whose frames (the handler, its pcall'd body, the event
+-- path) sit above an occurrence when a stack level lands short (DESIGN §3). Only a LEADING
+-- run of them is plumbing; a frame of any other Bugsy file, or one below another frame, is
+-- Bugsy taking part like any addon (#56).
+Attr.PLUMBING = { ["Capture.lua"] = true }
+
+local function isPlumbing(rest)
+    if rest:sub(1, #ADDON + 1) ~= ADDON .. "/" then return false end
+    return Attr.PLUMBING[rest:sub(#ADDON + 2)] == true
+end
+
 -- Each addon frame of a stack, in order, top first:
 -- { folder (where the file physically is), library (a probable library name, or nil),
 --   host (the folder carrying an embedded copy, or nil) }.
 -- A host is where the copy lives, not necessarily the addon that used it.
 -- Consecutive frames in the same folder+library collapse into one entry.
-function Attr.frames(stack)
+-- skipPlumbing: leave out the leading run of Bugsy's plumbing frames (a C frame or another
+-- line without a path doesn't end the run).
+function Attr.frames(stack, skipPlumbing)
     local out = {}
     if type(stack) ~= "string" then return out end
     local last
+    local leading = skipPlumbing == true
     for line in stack:gmatch("[^\n]+") do
         -- the first path of the line (Signature's parser: the same rules for both)
         local rest = ns.Signature.parseFrame(line)
         local folder = rest and rest:match("^([^/]+)/")
+        if folder and leading and isPlumbing(rest) then
+            folder = nil                -- still in the plumbing
+        elseif folder then
+            leading = false
+        end
         if folder then
             local lib = rest:match("^[^/]+/[Ll]ibs?/([^/]+)/") or rest:match("^[^/]+/[Ll]ibraries/([^/]+)/")
                 or rest:match("^[^/]+/[Ee]mbeds?/([^/]+)/")
@@ -76,11 +95,13 @@ function Attr.attribute(occ)
         inStack[#inStack + 1] = { folder = f.folder, library = f.library, host = f.host }
     end
 
-    -- First choice: the first non-Bugsy, non-Blizzard, non-library frame from the
-    -- top. Fallback: the host of the first embedded library copy (low).
+    -- First choice: the first non-Blizzard, non-library frame from the top, past the
+    -- leading run of Bugsy's plumbing. Bugsy's other frames count like any addon's: a
+    -- failure in its own code is Bugsy's to report (#56). Fallback: the host of the first
+    -- embedded library copy (low). inStack above keeps every frame, plumbing included.
     local suspect, libraryHost
-    for _, f in ipairs(frames) do
-        if f.folder ~= ADDON and not isBlizzard(f.folder) then
+    for _, f in ipairs(Attr.frames(occ.stack, true)) do
+        if not isBlizzard(f.folder) then
             if not f.isLibrary then
                 suspect = { addon = f.folder, confidence = "medium",
                     evidence = { "heuristic: first addon frame from the top of the stack" } }
