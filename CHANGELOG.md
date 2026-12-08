@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Bugsy's own errors can be reported to Bugsy.** An error in Bugsy's own code used to be blamed
+  on whichever addon called it, or on nobody. It now points at Bugsy, and its report goes to
+  Bugsy's page. Bugsy is also in the addon list of "Report a problem", for a Bugsy problem that
+  shows no error. Errors from other addons are attributed as before.
+
 - **Changing the window's look no longer builds it again each time.** Choosing the look that's
   already on does nothing, and switching back to a look reuses the window it had. The window keeps
   its place, size, search, selection and the report you were writing.
