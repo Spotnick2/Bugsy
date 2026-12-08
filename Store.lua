@@ -67,17 +67,34 @@ end
 local function isStr(v, max) return type(v) == "string" and (max == nil or #v <= max) end
 local function optStr(v, max) return v == nil or isStr(v, max) end
 
--- A list rebuilt from its array part: each entry through fn (nil drops it), at
--- most max entries (the first ones, or the last ones with fromEnd).
+-- What a load left out of the saved history (#50): entries past a cap or damaged, and
+-- evidence cut to the capture limits. Counted while one adoption runs, then into stats.trimmed.
+local trimmed = 0
+
+-- A list rebuilt from its array part: each entry through fn (nil drops it), at most
+-- max entries (the first ones, or the last ones with fromEnd). It stops once max are
+-- kept, so a damaged list's excess is never cleaned or copied (#50). Returns the list
+-- and how many entries it left out, which are counted in `trimmed`.
 local function cleanList(list, max, fn, fromEnd)
     local out = {}
-    if type(list) ~= "table" then return out end
-    for _, v in ipairs(list) do
-        local c = fn(v)
+    if type(list) ~= "table" then return out, 0 end
+    local n = 0
+    for _ in ipairs(list) do n = n + 1 end
+    local i, step = 1, 1
+    if fromEnd then i, step = n, -1 end
+    while i >= 1 and i <= n and #out < max do
+        local c = fn(list[i])
         if c ~= nil then out[#out + 1] = c end
+        i = i + step
     end
-    while #out > max do table.remove(out, fromEnd and 1 or #out) end
-    return out
+    if fromEnd then
+        for a = 1, math.floor(#out / 2) do
+            local b = #out - a + 1
+            out[a], out[b] = out[b], out[a]
+        end
+    end
+    trimmed = trimmed + (n - #out)
+    return out, n - #out
 end
 
 local function str(v) return isStr(v, 512) and v or nil end
@@ -90,35 +107,91 @@ local function cleanIdentity(v)
 end
 Store.cleanIdentity = cleanIdentity
 
--- Stored evidence (message, stack, locals): a string, a cut string or a marker.
-local function cleanEvidence(v)
-    if type(v) == "string" then return v end
-    if type(v) == "table" and optStr(v.text) and optStr(v.reason, 200) then return v end
-    return { unavailable = true, reason = "damaged" }
+-- A marker as REPORT-SCHEMA has them, rebuilt from its known fields; nil when it isn't one.
+local function cleanMarker(v)
+    if type(v) ~= "table" then return nil end
+    if (v.restricted == true or v.unavailable == true) and optStr(v.reason, 200) then
+        return { restricted = v.restricted == true or nil, unavailable = v.unavailable == true or nil, reason = v.reason }
+    end
+    if isStr(v.unsupported, 16) then return { unsupported = v.unsupported } end
 end
 
+-- Stored evidence (message, stack, locals): a string, a cut string or a marker, rebuilt
+-- from its known fields and held to the capture limit of its field (#50: a saved string
+-- longer than capture keeps is cut as capture cuts it, and counted).
+local function cleanEvidence(v, limit)
+    if type(v) == "string" then
+        if #v <= limit then return v end
+        trimmed = trimmed + 1
+        return Safe.cut(v, limit)
+    end
+    if type(v) == "table" and type(v.text) == "string" then
+        local text, length = v.text, isCount(v.originalLength) and v.originalLength or nil
+        if #text > limit then
+            trimmed = trimmed + 1
+            text = Safe.cut(text, limit).text
+            length = math.max(length or 0, #v.text)
+        end
+        local cut = v.truncated == true or #text < #v.text
+        return { text = text, truncated = cut or nil, originalLength = cut and (length or #v.text) or length }
+    end
+    return cleanMarker(v) or { unavailable = true, reason = "damaged" }
+end
+
+-- A sample's scalar facts: a boolean, a finite number or a short string; else nil.
+local function scalar(v, max)
+    local t = type(v)
+    if t == "boolean" then return v end
+    if t == "number" then return (v == v and v > -2 ^ 53 and v < 2 ^ 53) and v or nil end
+    if t == "string" and #v <= (max or 64) then return v end
+end
+
+-- The involved addons' versions a sample keeps: the names attribution can give (the
+-- suspect, 20 stack frames, the named addon), with room to spare.
+Store.SAMPLE_VERSIONS = 24
+
+-- A sample rebuilt from the fields Store.record writes (#50): a report copies a sample
+-- whole, so a saved field nothing writes would otherwise reach it unbounded.
 local function cleanSample(s)
     if type(s) ~= "table" then return nil end
+    local o = {}
     for _, k in ipairs({ "provider", "tier", "stackOrigin", "exactSignature", "entry" }) do
-        if not optStr(s[k], 64) then s[k] = nil end
+        if isStr(s[k], 64) then o[k] = s[k] end
     end
-    if s.build ~= nil and type(s.build) ~= "number" and not isStr(s.build, 16) then s.build = nil end
-    if s.at ~= nil and not isCount(s.at) then s.at = nil end
-    s.message, s.stack, s.locals = cleanEvidence(s.message), cleanEvidence(s.stack), cleanEvidence(s.locals)
-    s.by = cleanIdentity(s.by)
-    if s.by then s.by.seen = nil end
+    if type(s.build) == "number" or isStr(s.build, 16) then o.build = scalar(s.build, 16) end
+    for _, k in ipairs({ "at", "session", "observedAt", "count" }) do
+        if isCount(s[k]) then o[k] = s[k] end
+    end
+    if type(s.uptime) == "number" then o.uptime = scalar(s.uptime) end
+    o.atApproximate = s.atApproximate == true or nil
+    -- at capture, or markers on a backfill
+    if type(s.inCombat) == "boolean" then o.inCombat = s.inCombat else o.inCombat = cleanMarker(s.inCombat) end
+    o.instanceType = scalar(s.instanceType, 32) or cleanMarker(s.instanceType)
+    o.taintLog = scalar(s.taintLog, 16) or cleanMarker(s.taintLog)
+    o.message = cleanEvidence(s.message, Capture.LIMIT.message)
+    o.stack = cleanEvidence(s.stack, Capture.LIMIT.stack)
+    o.locals = cleanEvidence(s.locals, Capture.LIMIT.locals)
+    o.by = cleanIdentity(s.by)
+    if o.by then o.by.seen = nil end
     local e = s.event
-    if e ~= nil and (type(e) ~= "table" or not optStr(e.name, 64) or not optStr(e.addon, 200) or not optStr(e.func, 200)) then
-        s.event = nil
+    if type(e) == "table" and optStr(e.name, 64) and optStr(e.addon, 200) and optStr(e.func, 200) then
+        o.event = { name = e.name, addon = e.addon, func = e.func }
     end
-    local versions = {}
+    local h = s.handled
+    if type(h) == "table" and optStr(h.reporter, 200) and optStr(h.operation, 200) then
+        o.handled = { reporter = h.reporter, operation = h.operation }
+    end
+    local versions, n = {}, 0
     if type(s.versions) == "table" then
         for name, v in pairs(s.versions) do
-            if isStr(name, 64) and isStr(v, 32) then versions[name] = v end
+            if isStr(name, 64) and isStr(v, 32) then
+                if n < Store.SAMPLE_VERSIONS then versions[name] = v; n = n + 1
+                else trimmed = trimmed + 1 end
+            end
         end
     end
-    s.versions = versions
-    return s
+    o.versions = versions
+    return o
 end
 
 local function cleanAddon(a)
@@ -185,7 +258,7 @@ local function rekeyPaths(p)
 end
 
 local function repairProblem(p)
-    if #p.title > Store.TITLE_MAX then p.title = p.title:sub(1, Store.TITLE_MAX) end
+    if #p.title > Store.TITLE_MAX then p.title = p.title:sub(1, Store.TITLE_MAX); trimmed = trimmed + 1 end
     if not optStr(p.sigAlgo, 8) then p.sigAlgo = nil end
     if not optStr(p.messageKey, 40) then p.messageKey = nil end
     p.firstSession = optCount(p.firstSession) or p.lastSession
@@ -201,14 +274,44 @@ local function repairProblem(p)
     p.callPaths = cleanList(p.callPaths, Store.CALL_PATHS, function(v) return isStr(v, 64) and v or nil end)
     p.callPathsPartial = p.callPathsPartial == true or nil
     p.addons = cleanList(p.addons, Store.ADDONS, cleanAddon)
-    p.first = cleanList(p.first, Store.FIRST, cleanSample)
-    p.last = cleanList(p.last, Store.LAST, cleanSample, true)
+    -- samples left out (past their caps, or damaged) are occurrences counted but not kept (#50)
+    local lostFirst, lostLast
+    p.first, lostFirst = cleanList(p.first, Store.FIRST, cleanSample)
+    p.last, lostLast = cleanList(p.last, Store.LAST, cleanSample, true)
+    p.sampledOut = p.sampledOut + lostFirst + lostLast
     p.attribution = cleanAttribution(p.attribution)
     rekeyPaths(p)
 end
 Store._repair = repairProblem
 
+-- A signature into the mute list (at most MAX_MUTES, the oldest out): of the database in
+-- use, or of the one being adopted (d).
+local function addMute(id, at, d)
+    d = d or db
+    if not d.mutes[id] then
+        if d.muteCount >= Store.MAX_MUTES then
+            local oldest, oldestAt
+            for k, t in pairs(d.mutes) do
+                if not oldestAt or t < oldestAt then oldest, oldestAt = k, t end
+            end
+            if oldest then d.mutes[oldest] = nil; d.muteCount = d.muteCount - 1 end
+        end
+        d.muteCount = d.muteCount + 1
+    end
+    d.mutes[id] = at or API.Now()
+end
+
+-- Which of two problems eviction takes first: a non-muted one before a muted one, then the
+-- oldest by lastSeen, then (so the choice never depends on table order) the smaller id.
+local function evictsFirst(a, b)
+    if (a.muted == true) ~= (b.muted == true) then return b.muted == true end
+    if a.lastSeen ~= b.lastSeen then return a.lastSeen < b.lastSeen end
+    return a.id < b.id
+end
+Store.evictsFirst = evictsFirst
+
 function Store.adopt(saved)
+    trimmed = 0
     local fresh = type(saved) ~= "table" or saved.format ~= Store.FORMAT
     if fresh then saved = { format = Store.FORMAT } end
     saved.stats = type(saved.stats) == "table" and saved.stats or {}
@@ -253,25 +356,41 @@ function Store.adopt(saved)
     else
         le.events = cleanList(le.events, 4, function(v) return isStr(v, 32) and v or nil end)
     end
-    local kept, n = {}, 0
-    for id, p in pairs(problems) do
-        if validProblem(id, p) and pcall(repairProblem, p) then kept[id] = p; n = n + 1
-        else saved.stats.dropped = saved.stats.dropped + 1 end
-    end
-    saved.problems = kept
-    saved.problemCount = n
-
     local mutes, m = {}, 0
     if type(saved.mutes) == "table" then
         for id, at in pairs(saved.mutes) do
-            if type(id) == "string" and #id <= 40 and isCount(at) and m < Store.MAX_MUTES then
-                mutes[id] = at; m = m + 1
+            if type(id) == "string" and #id <= 40 and isCount(at) then
+                if m < Store.MAX_MUTES then mutes[id] = at; m = m + 1 else trimmed = trimmed + 1 end
             end
         end
     end
     saved.mutes, saved.muteCount = mutes, m
+
+    -- Problems: the header checked first (cheap), then over the cap (#50) the ones eviction
+    -- would take, chosen once in its order: a history saved with more than MAX_PROBLEMS
+    -- loads at the cap, as if each extra one had been evicted (muted ones keep their mute),
+    -- and only the problems kept are repaired.
+    local valid, n = {}, 0
+    for id, p in pairs(problems) do
+        if validProblem(id, p) then valid[#valid + 1] = p; n = n + 1
+        else saved.stats.dropped = saved.stats.dropped + 1 end
+    end
+    if n > Store.MAX_PROBLEMS then table.sort(valid, evictsFirst) end
+    local kept, k = {}, 0
+    for i = 1, n do
+        local p = valid[i]
+        if i <= n - Store.MAX_PROBLEMS then
+            if p.muted == true then addMute(p.id, nil, saved) end
+            saved.stats.evicted = saved.stats.evicted + 1
+        elseif pcall(repairProblem, p) then kept[p.id] = p; k = k + 1
+        else saved.stats.dropped = saved.stats.dropped + 1 end
+    end
+    saved.problems = kept
+    saved.problemCount = k
     saved.characters = cleanList(saved.characters, Store.MAX_CHARACTERS, cleanIdentity)
     saved.stats.newCapped = isCount(saved.stats.newCapped) and saved.stats.newCapped or 0
+    -- what loads have left out of the saved history, over every load (#50)
+    saved.stats.trimmed = (isCount(saved.stats.trimmed) and saved.stats.trimmed or 0) + trimmed
     Store.sessionNew = 0
     Store.character = nil
     db = saved
@@ -300,20 +419,6 @@ end
 
 -- Mutes ---------------------------------------------------------------------
 
-local function addMute(id, at)
-    if not db.mutes[id] then
-        if db.muteCount >= Store.MAX_MUTES then
-            local oldest, oldestAt
-            for k, t in pairs(db.mutes) do
-                if not oldestAt or t < oldestAt then oldest, oldestAt = k, t end
-            end
-            if oldest then db.mutes[oldest] = nil; db.muteCount = db.muteCount - 1 end
-        end
-        db.muteCount = db.muteCount + 1
-    end
-    db.mutes[id] = at or API.Now()
-end
-
 function Store.SetMuted(id, on)
     local p = db and db.problems[id]
     if not p then return false end
@@ -330,21 +435,16 @@ local function remove(id)
     if db.problems[id] then db.problems[id] = nil; db.problemCount = db.problemCount - 1 end
 end
 
+-- The oldest non-muted problem, or with every one muted the oldest muted (DESIGN §4), in
+-- evictsFirst's order: the same choice adoption makes over the cap (#50).
 local function evictOne()
-    local victim, victimSeen, mutedVictim, mutedSeen
-    for id, p in pairs(db.problems) do
-        if p.muted then
-            if not mutedSeen or p.lastSeen < mutedSeen then mutedVictim, mutedSeen = id, p.lastSeen end
-        elseif not victimSeen or p.lastSeen < victimSeen then
-            victim, victimSeen = id, p.lastSeen
-        end
-    end
-    if not victim and mutedVictim then
-        addMute(mutedVictim)       -- it stays muted when it comes back
-        victim = mutedVictim
+    local victim
+    for _, p in pairs(db.problems) do
+        if not victim or evictsFirst(p, victim) then victim = p end
     end
     if victim then
-        remove(victim)
+        if victim.muted then addMute(victim.id) end   -- it stays muted when it comes back
+        remove(victim.id)
         db.stats.evicted = db.stats.evicted + 1
     end
 end

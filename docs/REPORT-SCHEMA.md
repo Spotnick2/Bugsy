@@ -44,7 +44,9 @@ capture           { mode ("native" | "collector" | "displaced" | "chained" | "fr
                                 passSuppressed,   -- front: distinct reports dropped while passing on
                                 forwardFailed },  -- front: the next handler failed
                                                                      -- all problems together
-                    lifetime = { evicted },
+                    lifetime = { evicted,
+                                 trimmed },  -- #50: entries past a cap and evidence cut when
+                                             -- the saved history loaded, over every load
                     health = { pause = { status ("suspected" | "reported"),   -- #14: evidence,
                                          evidence ("burst" | "message" | "both"),   -- never a verdict
                                          at, session,      -- the capture session it was seen in

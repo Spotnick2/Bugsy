@@ -344,7 +344,13 @@ database's own version; `Report.lua` converts a problem into `bugsy.report/1`.
 problem is muted, the oldest muted. Muting is also kept in `mutes` (grouping signature → time,
 at most 200, oldest out). Evicting a muted problem (re)inserts its signature into `mutes` first,
 so it stays muted when it comes back, unless 200 newer mutes have pushed it out since.
-`stats.evicted` counts evictions. **Clear** removes problems (one, this session's, or all); the
+`stats.evicted` counts evictions. Ties on `lastSeen` go by the smaller id, so the choice never
+depends on table order. **A saved history is held to the same limits when it loads** (#50): over
+300 problems, the ones eviction would take leave in its order, counted in `stats.evicted`, before
+the rest are repaired; samples, lists and evidence strings are held to their capture caps (message,
+stack and locals cut as capture cuts them), a sample keeps only the fields the store writes, and a
+damaged list's excess is never read. What a load leaves out or cuts is counted in `stats.trimmed`
+(a report's `lifetime.trimmed`); samples left out add to the problem's `sampledOut`. **Clear** removes problems (one, this session's, or all); the
 mute list survives a clear unless the player clears mutes too.
 
 Sessions: `db.session` increments at our `ADDON_LOADED`. Filters: this session (`lastSession`
@@ -385,7 +391,8 @@ enumeration (`error`, `warning`, `blocked`, `forbidden`, `handled`). Drain: 50 r
 frame.
 
 **Loss counters** carry their scope in their names: `session.suppressed[kind]`,
-`session.queueDropped`, `lifetime.evicted`, and per problem `unconfirmedRepeats` and `sampledOut`.
+`session.queueDropped`, `lifetime.evicted`, `lifetime.trimmed` (#50: what loading left out of the
+saved history), and per problem `unconfirmedRepeats` and `sampledOut`.
 A report shows the session counters as "this session, across all problems", never as the
 problem's own loss. Bugsy never stops capturing entirely and never claims it caught everything.
 

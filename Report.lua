@@ -75,7 +75,8 @@ local function captureSection()
         localsEnabled = S.settings.locals == true,
         session = { suppressed = copy(S.stats.suppressed), queueDropped = S.stats.queueDropped,
             passSuppressed = S.stats.passSuppressed, forwardFailed = S.stats.forwardFailed },
-        lifetime = { evicted = db and db.stats.evicted or 0 },
+        -- trimmed (#50): what loading left out of the saved history (entries past a cap, cut evidence)
+        lifetime = { evicted = db and db.stats.evicted or 0, trimmed = db and db.stats.trimmed or 0 },
         -- snapshots (#14, #11): health names the capture session it was observed in
         health = Capture.healthSnapshot(),
         forward = Capture.forwardSnapshot(),
@@ -310,7 +311,7 @@ Report.REDACT_SHAPE = {
         mode = "fixed", handlerChangesDropped = "fixed", localsEnabled = "fixed", limits = TEXTS,
         handlerChanges = { ["#"] = { at = "fixed", afterAddon = "text", action = "fixed" } },
         session = { suppressed = DATA, queueDropped = "fixed", passSuppressed = "fixed", forwardFailed = "fixed" },
-        lifetime = { evicted = "fixed" },
+        lifetime = { evicted = "fixed", trimmed = "fixed" },
         health = { pause = { status = "fixed", evidence = "fixed", at = "fixed", session = "fixed",
             observedCalls = "fixed", deliveredAfter = "fixed", noticeSeen = "fixed" } },
         forward = { suspended = "fixed", reason = "fixed", at = "fixed", elapsedMs = "fixed", windowMs = "fixed",
