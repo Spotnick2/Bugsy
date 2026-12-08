@@ -239,7 +239,22 @@ is empty (a record may make the problem a count adds to), the drain transfers co
 **the same budget** (#46: a transfer can scan every stored problem and notify the window), one
 at a time: each is taken out of the map before its transfer, so it is transferred once (a failure
 drops that entry and counts it, never replays it) and a repeat arriving later starts a new entry.
-What the budget leaves waits for the next pass. Handled errors from the library wake it through the bridge (§11). Errors before our `ADDON_LOADED` stay in the in-memory queue; the drain does nothing
+What the budget leaves waits for the next pass. **The session's end** (#54): at `PLAYER_LOGOUT`
+and `ADDONS_UNLOADING` (measured order, P16: `ADDONS_UNLOADING` first, then `PLAYER_LOGOUT`; the
+client writes SavedVariables after both), the last events before that write (a reload, a
+logout, an exit), no timer will fire again, so `Capture.finish` drains everything still in
+memory in one pass with no time budget, bounded by the caps (200 records + 100 count entries).
+From then on each scheduling drains at once instead of arming a timer, so an error from another
+addon's logout handler, dispatched after ours, is stored too. A record leaves the queue before it
+is stored and the queue lives in memory only, so nothing is stored twice or replayed by the next
+session. From the first of those events the store is **quiet**: what it stores reaches no change
+listener, so a late delivery's drain, which runs inside the error handler, never reaches the chat
+notice, the sound or the window's redraw (Codex on #70). The first flush leaves `lastExit` in the
+database (the session, the events, the records and count entries waiting then, the deliveries
+after it; bounded, validated at load and read by nothing but the probe), so P16 can tell a run
+that had work pending from one that didn't. The order of those events and whether their writes
+survive is P16 (`shutdown`, rev 2).
+Handled errors from the library wake it through the bridge (§11). Errors before our `ADDON_LOADED` stay in the in-memory queue; the drain does nothing
 until the saved table is adopted, then merges them (P5 checks timer behaviour during load).
 **The locals setting before `ADDON_LOADED`** (#55): `LoadSavedVariablesFirst` makes `BugsyDB`
 readable at file scope (P5, measured), so `Capture.lua` reads the saved setting just before it

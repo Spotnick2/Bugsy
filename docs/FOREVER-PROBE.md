@@ -131,6 +131,7 @@ ships as "verified" until it is measured.
 | P11 | `geterrorhandler()` identity: after we install, does it return our function, and can we tell when someone replaced it? | Detecting a takeover |
 | P12 | Clipboard and EditBox: does Ctrl+C from a read-only multi-line EditBox give back `\|` sequences, tabs, UTF-8 and a 60 KB text exactly as set? How long does `SetText` take for 64 KB? | Export fidelity |
 | P15 | Localization: on a non-English client, are the client-generated texts Bugsy matches translated? `(a secret ... value, while execution tainted by 'X')`, `tainted by 'X'`, `Auras cannot be accessed when secret`, `UNKNOWN ERROR`. Lua core messages and stack lines are expected to stay English. | Only explanations and the "named" attribution depend on them (D15); correctness must not |
+| P16 | The session's end (#54): in what order do `PLAYER_LOGOUT`, `ADDONS_UNLOADING` and `PLAYER_LEAVING_WORLD` fire on a `/reload` and on a full exit, and does each one's write to SavedVariables survive? Are errors raised in the last frame, and from another addon's logout handler, kept? | Whether Bugsy's final drain runs late enough, and nothing queued at the end is lost. `shutdown` rev 2: PASS needs Bugsy's `lastExit` from this run with records or counts waiting at its first flush, and `PLAYER_LOGOUT` delivered to the probe; else INCONCLUSIVE. Stop, Back or Skip disarm the errors. **Answered** (71309, 2026-12-08, `shutdown` rev 2, PASS twice): `PLAYER_LEAVING_WORLD`, then `ADDONS_UNLOADING`, then `PLAYER_LOGOUT`, on a reload and on an exit; every write survived, see below |
 
 Added after Codex round 1:
 - **P2** also measures the real structure: the handler body inside `pcall`, the level computed in
@@ -551,3 +552,25 @@ The v0.1.0 release gate's last two checks, Bugsy with B-18 (#34) and the popups 
   after the relaunch, 1 before), and the relaunched client starts a new `taint.log`, so the first
   run's log was lost. A reload keeps it: lines from before a reload were still there after it. Rev
   2 of `gate` runs the persistence part first and ends the taint part with a reload.
+
+### `shutdown` rev 2 (P16, #54): build 71309, 2026-12-08
+
+Runs #968 to #971, Bugsy from the #54 branch (1351185), with the probe raising 2 errors every
+frame until the session ended, and 5 more at its own `ADDONS_UNLOADING` and `PLAYER_LOGOUT`.
+- **[game, 71309] The order, the same on a `/reload` and a full exit:** `PLAYER_LEAVING_WORLD`,
+  then `ADDONS_UNLOADING`, then `PLAYER_LOGOUT`. `ADDONS_UNLOADING` comes first of the two, so
+  Bugsy's first flush runs there (`lastExit.events[1]`), and `PLAYER_LOGOUT` is a second, later
+  flush. At `PLAYER_LEAVING_WORLD` Bugsy still had 2 deliveries waiting.
+- **[game, 71309] Work was pending at the flush:** 1 record and 1 count entry each time
+  (`lastExit`, matched to the session armed: 653 for the reload, 654 for the exit). Their drain
+  timer never fired. The pass shows the final flush stored them, not a timer.
+- **[game, 71309] Everything was kept, both times.** On the reload, the frame errors were raised
+  610 and kept 610, 5/5 at `ADDONS_UNLOADING` and 5/5 at `PLAYER_LOGOUT`. On the exit, 1116 of
+  1116, 5/5 and 5/5. Bugsy counted 10 deliveries after its first flush (`lastExit.late`), the
+  probe's 10: stored at once.
+- **[game, 71309] SavedVariables are written after `PLAYER_LOGOUT`**, on a reload as on an exit.
+  What was stored during it, the last event, survived.
+- **[game, 71309] The probe's own waiting counts read 0** at both events, even before its
+  raise: Bugsy loads first, so its handler had already run. That is why the pass reads Bugsy's
+  `lastExit` and not the probe's count (Codex on #70).
+- No Bugsy error in those sessions (`bugsy.ps1 -Addon !Bugsy`).

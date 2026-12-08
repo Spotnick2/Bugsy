@@ -144,7 +144,9 @@ end
 
 -- A watchdog: a timer that never fired (for whatever reason) must not stop the
 -- drain for good. A flag older than a second is re-armed by the next schedule.
+-- Once the session is ending (#54), no timer fires again: what arrives is stored now.
 function Capture.schedule()
+    if S.closing then Capture.finish(); return end
     if S.scheduled and API.Uptime() - (S.scheduledAt or 0) <= 1 then return end
     S.scheduled = true
     S.scheduledAt = API.Uptime()
@@ -171,16 +173,12 @@ function Capture.recover()
 end
 
 -- The sink (Store) gets each record, then each count entry once the queue is empty.
-function Capture.drain()
-    S.scheduled = false
-    pcall(Capture.check, "drain")
-    local sink = Capture.sink
-    if not sink then return end
-    -- One budget a pass for records and count entries together (#46): DRAIN_RECORDS
-    -- operations or DRAIN_MS, whichever comes first; at least one operation a pass.
+-- One budget a pass for records and count entries together (#46): maxOps operations or
+-- maxMs, whichever comes first; at least one operation a pass.
+local function drainPass(sink, maxOps, maxMs)
     local start, n = API.ProfileMs(), 0
     local function spent()
-        return n >= Capture.DRAIN_RECORDS or (n > 0 and API.ProfileMs() - start >= Capture.DRAIN_MS)
+        return n >= maxOps or (n > 0 and API.ProfileMs() - start >= maxMs)
     end
     while S.head <= S.tail and not spent() do
         local rec = S.queue[S.head]
@@ -204,7 +202,47 @@ function Capture.drain()
         if not ok then S.stats.drainFailed = S.stats.drainFailed + 1; fail(err) end
         n = n + 1
     end
+end
+
+function Capture.drain()
+    S.scheduled = false
+    pcall(Capture.check, "drain")
+    local sink = Capture.sink
+    if not sink then return end
+    drainPass(sink, Capture.DRAIN_RECORDS, Capture.DRAIN_MS)
     if S.head <= S.tail or S.countKeys > 0 then Capture.schedule() end
+end
+
+-- The session is ending (#54): at PLAYER_LOGOUT and ADDONS_UNLOADING, the last events
+-- before the client writes SavedVariables, on a reload as on a logout or exit. No timer
+-- fires after them, so everything still in memory goes to the store now, in one pass with
+-- no time budget: bounded by the queue's and the count map's own caps (QUEUE_MAX +
+-- COUNT_KEYS operations). A record is taken off the queue before it is stored, so nothing
+-- is stored twice, and nothing is left for the next session to replay. From here on,
+-- schedule() calls this again for each new delivery (another addon's logout handler that
+-- fails after ours): stored at once, never waiting for a timer that won't come.
+-- The store goes quiet first (Codex on #70): from inside the error handler, a stored problem
+-- must not reach the chat notice, the sound or the window's refresh. What the end found is
+-- kept for the next session (`S.exit`, saved by the sink: P16 checks the probe's run really
+-- left work pending): the event, the records and count entries waiting at the first flush,
+-- and the deliveries after it.
+function Capture.finish(event)
+    local first = not S.closing
+    S.closing = true
+    S.scheduled = false
+    local sink = Capture.sink
+    if not sink then return end
+    if first then
+        local queued, counts = Capture.pending()
+        S.exit = { events = { event }, records = queued, counts = counts, late = 0 }
+        if sink.quiet then pcall(sink.quiet) end
+    elseif event == nil then
+        S.exit.late = S.exit.late + 1
+    elseif #S.exit.events < 4 then
+        S.exit.events[#S.exit.events + 1] = event
+    end
+    drainPass(sink, Capture.QUEUE_MAX + Capture.COUNT_KEYS, math.huge)
+    if sink.exit then pcall(sink.exit, S.exit) end
 end
 
 -- Tiers ----------------------------------------------------------------------------

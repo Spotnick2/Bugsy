@@ -1364,6 +1364,162 @@ Probe:Steps("frontslow", {
     { text = "Reload to end.", reload = true },
 })
 
+-- The session's end (#54), rev 1. ReloadUI() from our code is blocked (GUIDE §4), so the
+-- owner reloads or exits, and the probe makes sure errors are still waiting in Bugsy's memory
+-- then: while armed, two errors every frame (repeats of one message: past Bugsy's capture
+-- budget some go to its count map), so the last frame's are queued when the session ends,
+-- their drain timer never firing. At its own PLAYER_LOGOUT and ADDONS_UNLOADING the probe
+-- raises 5 distinct errors each (another addon's logout handler failing), and reads how many
+-- deliveries Bugsy holds in memory just after: 0 means Bugsy stored them at once (its
+-- session already closing), more means they wait for its handler. Every one of the session's
+-- last events is logged in order, with Bugsy's waiting count at entry, so the next session
+-- shows the order and which writes survived. After the reload (and after the exit), the
+-- probe counts each set in BugsyDB against what it raised.
+-- Rev 2 (Codex on #70): a pass needs proof the run exercised pending work. Bugsy saves what
+-- its first flush found (`BugsyDB.lastExit`: the event, the records and count entries then
+-- waiting, the deliveries after it, the session); the tally needs that record to be this
+-- run's session with work waiting, else the run is INCONCLUSIVE. Each event's delivery to
+-- the probe is recorded apart, and PLAYER_LOGOUT's is required. Leaving the arm or the
+-- reload/exit step any other way (Stop, Back, Skip, another procedure) disarms: no errors
+-- raised after the procedure is abandoned.
+local SD = { perFrame = 2, atEvent = 5 }
+local sdFrame = CreateFrame("Frame")
+local function sdWaiting()
+    local B = G("Bugsy")
+    if not (B and B.Status) then return -1 end
+    local ok, _, _, _, pending = pcall(B.Status)
+    return ok and pending or -1
+end
+-- Raised from this one line, so each set is one problem per message.
+local function sdRaise(text) error(text, 0) end
+local function sdTally(text)
+    local db = G("BugsyDB")
+    local n = 0
+    for _, p in pairs(type(db) == "table" and type(db.problems) == "table" and db.problems or {}) do
+        if type(p) == "table" and type(p.title) == "string" and p.title:find(text, 1, true) == 1
+            and type(p.count) == "number" then
+            n = n + p.count + (type(p.unconfirmedRepeats) == "number" and p.unconfirmedRepeats or 0)
+        end
+    end
+    return n
+end
+local function sdPrefix(t) return "BugsyProbe shutdown " .. t.phase .. " r" .. t.run end
+local function sdArm(phase)
+    if type(securecallfunction) ~= "function" then return false, "securecallfunction is missing" end
+    BugsyProbeDB.shutdown = BugsyProbeDB.shutdown or {}
+    local db = G("BugsyDB")
+    local t = { run = ("%.0f"):format(GetTime() * 1000), phase = phase, raised = 0, events = {}, armed = true,
+        bugsySession = type(db) == "table" and db.session or nil, delivered = {} }
+    BugsyProbeDB.shutdown[phase] = t
+    local text = sdPrefix(t) .. " every frame"
+    sdFrame:SetScript("OnUpdate", function()
+        if not t.armed then return end
+        for _ = 1, SD.perFrame do
+            t.raised = t.raised + 1
+            pcall(securecallfunction, sdRaise, text)
+        end
+    end)
+    return true, ("%d errors a frame until the session ends"):format(SD.perFrame)
+end
+sdFrame:SetScript("OnEvent", function(_, event)
+    local all = BugsyProbeDB and BugsyProbeDB.shutdown
+    if type(all) ~= "table" then return end
+    for _, t in pairs(all) do
+        if type(t) == "table" and t.armed ~= nil and not t.tallied then
+            local e = { event = event, seq = #t.events + 1, ms = debugprofilestop(), waitingAtEntry = sdWaiting() }
+            if #t.events < 20 then t.events[#t.events + 1] = e end
+            t.delivered[event] = true
+            if t.armed and (event == "PLAYER_LOGOUT" or event == "ADDONS_UNLOADING") then
+                for i = 1, SD.atEvent do
+                    pcall(securecallfunction, sdRaise, sdPrefix(t) .. " at " .. event .. " " .. ("abcde"):sub(i, i))
+                end
+                t["raisedAt" .. event] = SD.atEvent
+                e.waitingAfterRaise = sdWaiting()
+            end
+        end
+    end
+end)
+Probe:RegisterEvents(sdFrame, { "PLAYER_LOGOUT", "ADDONS_UNLOADING", "PLAYER_LEAVING_WORLD" })
+-- The next session: what Bugsy kept of each set.
+local function sdCount(phase)
+    return function()
+        local t = BugsyProbeDB.shutdown and BugsyProbeDB.shutdown[phase]
+        if not t then return false, "nothing armed for " .. phase end
+        t.armed = false
+        sdFrame:SetScript("OnUpdate", nil)
+        local p = sdPrefix(t)
+        t.keptFrames = sdTally(p .. " every frame")
+        t.keptLogout = sdTally(p .. " at PLAYER_LOGOUT")
+        t.keptUnloading = sdTally(p .. " at ADDONS_UNLOADING")
+        local db = G("BugsyDB")
+        local le = type(db) == "table" and type(db.lastExit) == "table" and db.lastExit or nil
+        t.bugsyExit = le and { session = le.session, events = le.events, records = le.records, counts = le.counts,
+            late = le.late } or nil
+        t.tallied = true
+        local order = {}
+        for _, e in ipairs(t.events) do
+            order[#order + 1] = ("%s(waiting %s%s)"):format(e.event, tostring(e.waitingAtEntry),
+                e.waitingAfterRaise and (", after raising " .. e.waitingAfterRaise) or "")
+        end
+        local x = t.bugsyExit
+        return true, ("frames: raised %d, kept %d; at PLAYER_LOGOUT: raised %s, kept %d; at ADDONS_UNLOADING: raised %s, kept %d; "
+            .. "Bugsy's first flush: %s, %s records and %s counts waiting, %s after it (session %s, armed in %s); order: %s")
+            :format(t.raised, t.keptFrames, tostring(t.raisedAtPLAYER_LOGOUT), t.keptLogout,
+                tostring(t.raisedAtADDONS_UNLOADING), t.keptUnloading,
+                x and tostring(x.events and x.events[1]) or "none saved", tostring(x and x.records), tostring(x and x.counts),
+                tostring(x and x.late), tostring(x and x.session), tostring(t.bugsySession), table.concat(order, " > "))
+    end
+end
+-- PASS needs: Bugsy's record of the end is this run's, with work waiting at its first flush;
+-- PLAYER_LOGOUT reached the probe; every set the probe raised kept in full. Otherwise
+-- INCONCLUSIVE (the run didn't exercise the case) or FAIL (something was lost).
+local function sdAllKept(phase)
+    return function()
+        local t = BugsyProbeDB.shutdown and BugsyProbeDB.shutdown[phase] or {}
+        local x = t.bugsyExit
+        if not x or x.session ~= t.bugsySession then
+            return false, "INCONCLUSIVE: Bugsy saved no record of this run's end (lastExit)"
+        end
+        if (x.records or 0) + (x.counts or 0) == 0 then
+            return false, "INCONCLUSIVE: nothing was waiting when Bugsy's flush began: run it again"
+        end
+        if not t.delivered.PLAYER_LOGOUT then return false, "INCONCLUSIVE: PLAYER_LOGOUT never reached the probe" end
+        if t.keptFrames ~= t.raised then return false, ("FAIL: frames %d of %d kept"):format(t.keptFrames, t.raised) end
+        for _, ev in ipairs({ "PLAYER_LOGOUT", "ADDONS_UNLOADING" }) do
+            local raised, kept = t["raisedAt" .. ev], ev == "PLAYER_LOGOUT" and t.keptLogout or t.keptUnloading
+            if t.delivered[ev] and kept ~= raised then
+                return false, ("FAIL: at %s, %d of %s kept"):format(ev, kept, tostring(raised))
+            end
+        end
+        return true, ("each set kept in full, %d records and %d counts waiting at the flush; ADDONS_UNLOADING %s")
+            :format(x.records, x.counts, t.delivered.ADDONS_UNLOADING and "delivered" or "not delivered")
+    end
+end
+-- Leaving a step any way but the intended one stops the errors (Codex on #70). The reload
+-- and exit themselves never call this: nothing of ours survives them.
+local function sdDisarm(phase, unless)
+    return function(outcome)
+        if outcome == unless then return end
+        local t = BugsyProbeDB.shutdown and BugsyProbeDB.shutdown[phase]
+        if t and not t.tallied then t.armed, t.cancelled = false, outcome end
+        sdFrame:SetScript("OnUpdate", nil)
+    end
+end
+
+Probe:Steps("shutdown", {
+    title = "Errors waiting when the session ends (#54)", rev = 2,
+    { text = "Press Run: the probe raises 2 test errors every frame from now on (Bugsy's chat line about them is expected). Then go on and reload.",
+      run = function() return sdArm("reload") end, leave = sdDisarm("reload", "done") },
+    { text = "Reload now, while the errors keep coming.", reload = true, leave = sdDisarm("reload") },
+    { text = "Counting what Bugsy kept across the reload.", auto = true, run = sdCount("reload"), check = sdAllKept("reload") },
+    { text = "Press Run: the same again, then exit the game fully and start it again.",
+      run = function() return sdArm("exit") end, leave = sdDisarm("exit", "done") },
+    { text = "Exit the game now (while the errors keep coming), start it again and log in with this character.", reload = "exit",
+      leave = sdDisarm("exit") },
+    { text = "Counting what Bugsy kept across the exit.", auto = true, run = sdCount("exit"), check = sdAllKept("exit") },
+    { text = "Reload to end the procedure.", reload = true },
+})
+
 Probe:RegisterEvents(boot, { "ADDON_LOADED" })
 boot:SetScript("OnEvent", function(_, _, name)
     if name ~= ADDON then return end

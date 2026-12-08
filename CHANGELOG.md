@@ -53,6 +53,10 @@
   and could show "more than 20 call paths" for one. Now only a different stack is a different
   path. Errors saved before this update are counted again from the occurrences Bugsy kept, and
   say "at least" when some of their history can't be recovered.
+- **Errors caught just before a reload or logout are no longer lost.** Bugsy stored errors a
+  moment after catching them, so a reload or a logout right after a burst lost the last few, and
+  an error from another addon while the game was closing was never stored. Now Bugsy stores
+  everything it caught before the game saves its data.
 - **A report's summary and its texts always agree.** If the error happened again while you
   reviewed a report, the summary counted it but the report text didn't. Now both show the report
   as prepared, and change together when you edit your answers. When a report is too large to
