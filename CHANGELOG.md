@@ -37,6 +37,9 @@
   catching errors itself again. Now the status and new reports say so once it's back. If that
   addon takes over again, Bugsy waits for an error to come through it before saying it still
   receives them.
+- **Errors caught while the game loads respect your local variables setting.** With local
+  variables turned on, errors caught before Bugsy finished loading, and those read from another
+  error collector at startup, still came without them. Now they follow your setting from the start.
 - **Another addon's broken error-handler replacement can't break Bugsy's catching.** If the
   check of which handler is installed fails, Bugsy counts it as an internal failure and still
   records the error and passes it on.
