@@ -68,10 +68,39 @@ local function healthLines()
     return out
 end
 
+-- The notice's [View] link (#74). A |Haddon:bugsy:...|h link reaches EventRegistry's
+-- "SetItemRef" when clicked, with no tooltip and no error (PORTING "Chat frames", ChatProbe
+-- 70205; wow-ui-source 71309, ItemRefHandlersShared.lua:279). It carries only the problem's
+-- id (its group signature: hex, no names), checked again when clicked. Without
+-- EventRegistry the line keeps "Type /bugsy" instead.
+Bugsy.LINK_COLOR = "|cff71d5ff"
+local linkReady = false
+local function viewLink(id)
+    return "|Haddon:bugsy:view:" .. id .. "|h" .. Bugsy.LINK_COLOR .. "[View]|r|h"
+end
+local function validId(id) return type(id) == "string" and #id <= 32 and id:match("^%x+$") ~= nil end
+function Bugsy.OnLink(link)
+    if type(link) ~= "string" then return end
+    local id = link:match("^addon:bugsy:view:(%x+)$")
+    if not validId(id) then return end
+    if ns.UI and ns.UI.ShowNew then ns.UI.ShowNew(id) end
+end
+do
+    local reg = G("EventRegistry")
+    if type(reg) == "table" and type(reg.RegisterCallback) == "function" then
+        -- (owner, link, text, button, frame); another addon's link is not ours, never an error
+        linkReady = pcall(reg.RegisterCallback, reg, "SetItemRef", function(_, link)
+            local ok, err = pcall(Bugsy.OnLink, link)
+            if not ok then Capture.fail(err) end
+        end, Bugsy) == true
+    end
+end
+
 -- Notices: one line and one sound per new problem, and one line per capture-health
 -- change; at most one flush every NOTICE_EVERY seconds, held in combat. The chat
 -- lines and the sound have their own settings; health lines never play the sound.
 local pendingNew, pendingHealth, lastNotice = 0, false, -1e9
+local newestId          -- the newest of the pending new problems, for [View] (#74)
 local function flushNotices()
     if (pendingNew == 0 and not pendingHealth) or API.InCombat() then return end
     local db = Store.db()
@@ -87,12 +116,17 @@ local function flushNotices()
         local lines = healthLines()
         if db.settings.notices then for _, l in ipairs(lines) do say(l) end end
     end
-    local n = pendingNew
+    local n, id = pendingNew, newestId
     pendingNew = 0
     if n > 0 then
         if db.settings.notices then
-            say(n == 1 and "caught a new problem. Type /bugsy to see it."
-                or (n .. " new problems. Type /bugsy to see them."))
+            local cta = linkReady and validId(id) and viewLink(id) or nil
+            if cta then
+                say((n == 1 and "caught a new problem. " or (n .. " new problems. ")) .. cta)
+            else
+                say(n == 1 and "caught a new problem. Type /bugsy to see it."
+                    or (n .. " new problems. Type /bugsy to see them."))
+            end
         end
         alertSound(db)
     end
@@ -110,6 +144,7 @@ end
 Store.OnChange(function(what, p)
     if what == "new" and not (p and p.muted) then
         pendingNew = pendingNew + 1
+        if p and validId(p.id) then newestId = p.id end
         local ok, err = pcall(flushNotices)
         if not ok then Capture.fail(err) end
     end

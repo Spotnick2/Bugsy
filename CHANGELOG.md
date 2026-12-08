@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A [View] link in the chat line.** When Bugsy catches a new problem, its chat line now ends
+  with [View]: click it to open Bugsy's window on that problem, without typing a command.
+
 - **Bug reports say truthfully whether they include local variables.** What a report says now
   depends on what it actually holds, not on the setting today. Errors caught while locals were on
   keep them, and the report no longer says they're "off". Errors caught while locals were off say

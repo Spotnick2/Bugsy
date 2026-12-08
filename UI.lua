@@ -968,6 +968,17 @@ function UI.ShowProblem(id)
     UI.Refresh()
 end
 
+-- The chat notice's [View] (#74): the window on This session, nothing searched (a search
+-- could hide the new problem and select another), the problem selected. A problem since
+-- cleared or hidden leaves the list's own selection. Only ever from the player's click.
+function UI.ShowNew(id)
+    ensure()
+    state.view, state.tab, state.query, state.selected = "problems", "session", "", id
+    if frame.search then frame.search:setValue("") end
+    frame:Show()
+    UI.Refresh()
+end
+
 function UI.frame() return frame end
 
 ns._test = ns._test or {}

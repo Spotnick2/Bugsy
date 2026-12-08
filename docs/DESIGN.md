@@ -495,6 +495,14 @@ under "Possible explanation (not a diagnosis)". Initial rules, worded to their e
   `/bugsy sound on|off`, on by default; `/bugsy sound` lists them by name, `/bugsy sound 1-6`
   chooses one and plays it, the setting saving its FileDataID; it follows the notice's throttle
   and combat hold, and plays even with chat notices off); never opens a window in combat.
+  The line ends with a **[View]** link (#74): `|Haddon:bugsy:view:<id>|h`, the id being the
+  newest new problem's group signature (hex, validated before it is written and again when
+  clicked; no name, no title). A click reaches `EventRegistry` "SetItemRef" (measured: PORTING
+  "Chat frames"), and `UI.ShowNew` opens the window on This session with the search cleared and
+  that problem selected: a click is the player's own request, so it opens even in combat, as
+  `/bugsy` does. A link that isn't ours or is malformed does nothing; a failing click counts as
+  an internal failure, never an error out of the chat frame. Without `EventRegistry`, or when
+  registering fails, the line says "Type /bugsy" instead.
 - **The minimap button and the compartment** (#26, `Minimap.lua`). **Bugsy embeds no library**
   (owner): `!Bugsy` loads before every other addon, so an embedded copy would become the copy the
   whole client runs (LibStub keeps the first of equal versions), and other addons' library errors
