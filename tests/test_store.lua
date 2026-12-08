@@ -227,6 +227,26 @@ check(q.attribution and q.attribution.suspect, "and a fresh attribution")
 local okR, md = pcall(ns5.Report.Render, ns5.Report.ForProblem(q))
 check(okR and md, "and a report renders: " .. tostring(not okR and md or ""))
 
+-- #51 (Codex on #79): a suspect's `from` has one value, "named"; anything else is dropped at
+-- load and the suspect stays Bugsy's reading.
+local function fromRec(S, msg)
+    S.record({ kind = "error", tier = "full", provider = "native", stackOrigin = "error", message = msg,
+        stack = stackAt("TestAddon", "Core.lua", 7), at = WoW.clock, key = ns5.Signature.messageKey("error", msg) })
+end
+fromRec(ns5.Store, "Interface/AddOns/TestAddon/Core.lua:7: from kept")
+fromRec(ns5.Store, "Interface/AddOns/TestAddon/Core.lua:7: from junk")
+local savedFrom, idKept, idJunk = BugsyDB
+for id, sp in pairs(savedFrom.problems) do
+    if sp.title and sp.title:find("from kept", 1, true) then idKept = id; sp.attribution.suspect.from = "named" end
+    if sp.title and sp.title:find("from junk", 1, true) then idJunk = id; sp.attribution.suspect.from = "maybe" end
+end
+check(idKept and idJunk, "#51: two saved suspects")
+WoW.reset()
+local ns6 = loadAddon({ db = savedFrom })
+eq(ns6.Store.Get(idKept).attribution.suspect.from, "named", "#51: `from = named` is kept at load")
+eq(ns6.Store.Get(idJunk).attribution.suspect.from, nil, "#51: any other `from` is dropped")
+check(ns6.Store.Get(idJunk).attribution.suspect.addon == "TestAddon", "#51: the suspect itself stays")
+
 -- #57: problems saved before paths followed the stack. Their old keys held the raw message and
 -- can't be converted: rebuilt from the kept samples, a lower bound when the old record held
 -- more than that rebuilds, once.

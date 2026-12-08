@@ -544,6 +544,92 @@ quickSmall = Model.Render(Model.NewDraft("problem", q51.id))
 Report.MAX_BYTES = realMax51
 check(quickSmall.short:find("Addon: TestAddon", 1, true) and quickSmall.short:find("(appears involved, ", 1, true),
     "#51: minimal quick copy: Bugsy's reading, with its confidence")
+-- Codex on #79 [P2]: one Blizzard call site reached through TestAddon, then through
+-- OtherAddon: the same problem, its attribution now OtherAddon's. A draft opened before the
+-- repeat names, when rendered, the addon the attached attribution names, everywhere.
+local BLZ = "[Interface/AddOns/Blizzard_SharedXML/Mixin.lua]:30: in function <Interface/AddOns/Blizzard_SharedXML/Mixin.lua:29>"
+WoW.stack = BLZ .. "\n[Interface/AddOns/TestAddon/Core.lua]:90: in function <Interface/AddOns/TestAddon/Core.lua:89>\n[C]: ?"
+WoW.raise("Interface/AddOns/Blizzard_SharedXML/Mixin.lua:30: the shared call site of report 51")
+WoW.advance(0)
+local shared = problemTitled("the shared call site of report 51")
+eq(shared and shared.attribution.suspect.addon, "TestAddon", "#79: first reached through TestAddon")
+local early = Model.NewDraft("problem", shared.id)
+local picked = Model.NewDraft("problem", shared.id)
+Model.SetDraft(picked, "addon", "TestAddon")             -- the player's own pick
+eq(early.addon, "TestAddon", "#79: the draft opened then preselects TestAddon")
+WoW.stack = BLZ .. "\n[Interface/AddOns/OtherAddon/Caller.lua]:12: in function <Interface/AddOns/OtherAddon/Caller.lua:10>\n[C]: ?"
+WoW.raise("Interface/AddOns/Blizzard_SharedXML/Mixin.lua:30: the shared call site of report 51")
+WoW.advance(0)
+eq(problemTitled("the shared call site of report 51").id, shared.id, "#79: the repeat through OtherAddon is the same problem")
+eq(Store.Get(shared.id).attribution.suspect.addon, "OtherAddon", "#79: whose attribution is now OtherAddon's")
+local late = Model.Render(early)
+local lj = parseJson(late.json)
+eq(lj.attribution.suspect.addon, "OtherAddon", "#79: the report attaches OtherAddon's attribution")
+eq(heading(late.markdown), "OtherAddon", "#79: the heading names it")
+check(late.short:find("Addon: OtherAddon", 1, true) and late.short:find("(appears involved, ", 1, true),
+    "#79: the short text names it, as Bugsy's reading")
+eq(lj.player.addon, "OtherAddon", "#79: player.addon names it")
+eq(lj.player.addonSource, "suspect", "#79: still Bugsy's reading")
+eq(lj.destination.url, "https://example.org/otheraddon", "#79: the destination follows it")
+eq(early.addon, "OtherAddon", "#79: and so does the draft, for the Review step's summary")
+eq(early.guess, true, "#79: still Bugsy's to fill in")
+-- the player's own pick stays, whatever the attribution says now
+local mine = parseJson(Model.Render(picked).json)
+eq(mine.player.addon, "TestAddon", "#79: the player's pick is kept")
+eq(mine.player.addonSource, "player", "#79: as theirs")
+eq(picked.addon, "TestAddon", "#79: in the draft too")
+-- a render already made keeps its snapshot: the draft agrees with it, not with a newer repeat
+WoW.stack = BLZ .. "\n[Interface/AddOns/TestAddon/Core.lua]:90: in function <Interface/AddOns/TestAddon/Core.lua:89>\n[C]: ?"
+WoW.raise("Interface/AddOns/Blizzard_SharedXML/Mixin.lua:30: the shared call site of report 51")
+WoW.advance(0)
+eq(Store.Get(shared.id).attribution.suspect.addon, "TestAddon", "#79: a third repeat through TestAddon")
+local cached = Model.Render(early)
+eq(cached, late, "#79: the render is unchanged until an answer changes (#58)")
+eq(early.addon, "OtherAddon", "#79: and the draft still names what it shows")
+-- Codex on #79 [P3]: a blocked action with no addon frame. Bugsy's only lead is the game's
+-- naming: the report says WoW named it, through capture and the window's render.
+WoW.stack = "[C]: in function 'Hide'\n[C]: ?"
+WoW.fire("ADDON_ACTION_BLOCKED", "OtherAddon", "Hide()")
+WoW.advance(0)
+local blocked51
+for _, q in ipairs(Store.List("all", true)) do
+    if q.kind == "blocked" and q.attribution.named and q.attribution.named.addon == "OtherAddon" then blocked51 = q end
+end
+check(blocked51, "#79: the stackless blocked action is a problem")
+eq(blocked51.attribution.suspect and blocked51.attribution.suspect.from, "named", "#79: its fallback suspect says it is the game's naming")
+local bName, bHow = Model.AddonOf(blocked51)
+eq(bName .. "/" .. tostring(bHow), "OtherAddon/named", "#79: the window reads it as named by WoW")
+local bd = Model.NewDraft("problem", blocked51.id)
+local bOut = Model.Render(bd)
+local bj = parseJson(bOut.json)
+eq(bj.player.addonSource, "named", "#79: quick copy: the JSON says named")
+eq(bj.attribution.suspect.from, "named", "#79: and keeps the fallback's provenance")
+check(bOut.short:find("Addon: OtherAddon", 1, true) and bOut.short:find("(named by WoW)", 1, true),
+    "#79: the short text says WoW named it")
+check(not bOut.short:find("appears involved", 1, true), "#79: not that it appears involved")
+local bSmall
+Report.MAX_BYTES = 400
+bd.version = bd.version + 1
+bSmall = Model.Render(bd)
+Report.MAX_BYTES = realMax51
+check(bSmall.json:find('"all evidence: report too large"', 1, true) and bSmall.short:find("(named by WoW)", 1, true),
+    "#79: the minimal report too")
+-- An older stored suspect without `from` stays Bugsy's reading; a bad value is dropped at load.
+local legacy = Report.copy(blocked51)
+legacy.attribution.suspect.from = nil
+eq(select(2, Model.AddonOf(legacy)), "suspect", "#79: without `from`, a suspect as before")
+legacy.attribution.suspect.from = "maybe"
+eq(select(2, Model.AddonOf(legacy)), "suspect", "#79: only `from = named` reads as named")
+-- A report without answers (no draft) says the same, full and minimal.
+local bare = Report.ForProblem(blocked51)
+eq(select(2, Report.Subject(bare)), "named", "#79: no answers: the report's addon is the game's naming")
+check(Report.Short(bare):find("(named by WoW)", 1, true), "#79: no answers: the short text says so")
+Report.MAX_BYTES = 400
+local _, _, bareFit = Report.Render(Report.ForProblem(blocked51))
+Report.MAX_BYTES = realMax51
+check(bareFit and Report.EvidenceLeftOut(bareFit), "#79: (the minimal report, no answers)")
+eq(bareFit.attribution.suspect.from, "named", "#79: the minimal report keeps `from`")
+check(Report.Short(bareFit):find("(named by WoW)", 1, true), "#79: and its short text says WoW named it")
 otherMeta["X-Website"] = nil
 
 -- #44: a destination with the player's name in it (an author testing their own addon): the

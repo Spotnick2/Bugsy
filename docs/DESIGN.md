@@ -200,8 +200,9 @@ above. Whether that is acceptable for daily use is a P7 acceptance question.
    throws, the body's own `pcall` counts the failure. Blizzard's formula when
    `GetErrorCallstackHeight()` is a number (`stackOrigin = "error"`); else a fixed level from P2
    (`"fallback"`, or `"event"` for warnings and actions). Events run as event → `pcall` → body,
-   the handler's nesting, so one constant serves both. Signatures and attribution skip the leading
-   run of Bugsy's own frames, so a level that lands short never changes a signature.
+   the handler's nesting, so one constant serves both. Signatures skip the leading run of Bugsy's
+   own frames, so a level that lands short never changes a signature; attribution skips the
+   leading run of its capture plumbing (`Capture.lua`), so it never changes the suspect (#56).
 5. **Every value is checked with `Safe` before any touch**: message, stack, locals, event
    arguments, library integers, and failure values. No truth test (`if x then`) on an unchecked
    value.
@@ -433,8 +434,15 @@ Separate fields, never merged:
   `Embeds/` segments or a known library folder) and `host` (the folder carrying the embedded copy).
   A host is where the copy lives, not necessarily the addon that used it.
 - **`suspect`**: Bugsy's guess with `evidence` and `confidence` (`low` / `medium`): the first frame
-  from the top that is not Bugsy, not `Blizzard_`, not a library; else a library's host (low); else
-  `named` (low). Its evidence always says it is a heuristic, and lists conflicts (the client named
+  from the top that is not `Blizzard_` and not a library, past the leading run of Bugsy's capture
+  plumbing (`Attr.PLUMBING`: `Capture.lua`, whose frames sit on top when a stack level lands
+  short); else a library's host (low); else `named` (low, marked `from = "named"`: the report
+  then says WoW named it, #51). Any other Bugsy frame counts like an
+  addon's (#56): a failure in `UI.lua` above another addon's caller is Bugsy's, reported to Bugsy's
+  own page. `inStack` keeps every frame, the plumbing's folder included, and the grouping
+  signatures are unchanged. A failure raised inside `Capture.lua` itself is left without a suspect
+  (its frames read as plumbing); the capture path runs under `pcall` and counts its own failures
+  in the health line instead. Its evidence always says it is a heuristic, and lists conflicts (the client named
   someone else). A dispatcher, a hook wrapper, or a caller passing bad input can be picked: the
   report's wording ("appears involved") reflects that.
 
@@ -543,7 +551,8 @@ under "Possible explanation (not a diagnosis)". Initial rules, worded to their e
   client's Insect Swarm icon until Bugsy has its own logo. Without a minimap, no button.
 - **Report flow** (#28, `ReportUI.lua`), inside the window with "< Problems" back: **1 Describe**
   (a searchable addon picker that starts on "Choose an addon..." and never picks one for the
-  player; for a captured problem the addon Bugsy points at is preselected, saying it's Bugsy's
+  player; it lists the loaded addons, Bugsy included with its own version and page (#56), never
+  Blizzard's own; for a captured problem the addon Bugsy points at is preselected, saying it's Bugsy's
   reading, and it stays Bugsy's reading in the report until the player picks an addon, the same
   one included (#51: `player.addonSource`); a multiline description, optional expected and steps; "I didn't notice a visible
   problem" only for a captured error), **2 Review** (a readable summary: the addon, what the player

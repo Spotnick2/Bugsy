@@ -142,7 +142,7 @@ function Report.Subject(r)
     local pl, a, p = r.player or {}, r.attribution or {}, r.problem or {}
     if p.kind == "manual" and type(p.addon) == "string" then return p.addon, "player" end
     if pl.addon then return pl.addon, pl.addonSource or "player" end
-    if a.suspect and a.suspect.addon then return a.suspect.addon, "suspect" end
+    if a.suspect and a.suspect.addon then return a.suspect.addon, a.suspect.from == "named" and "named" or "suspect" end
     if a.named and a.named.addon then return a.named.addon, "named" end
     local first = r.addons and r.addons[1]
     return first and first.name or nil, nil
@@ -360,7 +360,7 @@ Report.REDACT_SHAPE = {
     attribution = {
         named = { addon = "text", source = "fixed" },
         inStack = { ["#"] = { folder = "text", library = "text", host = "text" } },
-        suspect = { addon = "text", library = "text", confidence = "fixed", evidence = TEXTS },
+        suspect = { addon = "text", library = "text", confidence = "fixed", evidence = TEXTS, from = "fixed" },
     },
     addons = { ["#"] = { name = "text", title = "text", version = "text", release = "text", commit = "text",
         loaded = "fixed", registered = "fixed" } },
@@ -583,7 +583,8 @@ local function minimal(r)
     local attribution
     if a.suspect or a.named then
         attribution = {
-            suspect = a.suspect and { addon = s(a.suspect.addon, 64), confidence = s(a.suspect.confidence, 16) } or nil,
+            suspect = a.suspect and { addon = s(a.suspect.addon, 64), confidence = s(a.suspect.confidence, 16),
+                from = a.suspect.from == "named" and "named" or nil } or nil,
             named = a.named and { addon = s(a.named.addon, 64), source = s(a.named.source, 16) } or nil,
         }
     end

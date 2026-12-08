@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Bugsy's own errors can be reported to Bugsy.** An error in Bugsy's own code used to be blamed
+  on whichever addon called it, or on nobody. It now points at Bugsy, and its report goes to
+  Bugsy's page. Bugsy is also in the addon list of "Report a problem", for a Bugsy problem that
+  shows no error. Errors from other addons are attributed as before.
+
 - **A [View] link in the chat line.** When Bugsy catches a new problem, its chat line now ends
   with [View]: click it to open Bugsy's window on that problem, without typing a command.
 
@@ -69,7 +74,10 @@
   Bugsy points at "the player's choice": the report says it's Bugsy's reading. Picking it yourself
   in Prepare report, even when it was already selected, makes it your choice. If you change it to
   another addon, the report's title now names that addon too, like the short text and where to
-  report it.
+  report it. If the error happened again through another addon while you were preparing the
+  report, the report names the addon its evidence points at now, unless you picked one yourself.
+  A blocked action with no addon in its stack now says the game named the addon, not that it
+  appears involved.
 
 ## v0.1.0
 

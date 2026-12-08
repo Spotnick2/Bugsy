@@ -18,10 +18,13 @@ ns.Model = M
 -- A problem's addon
 ------------------------------------------------------------
 
--- The addon a problem points at: name, how ("suspect" | "named"), confidence; or nil.
+-- The addon a problem points at: name, how ("suspect" | "named"), confidence; or nil. A
+-- suspect made from the game's naming alone (no addon frame) is "named" (#51).
 function M.AddonOf(p)
     local a = p and p.attribution
-    if a and a.suspect and a.suspect.addon then return a.suspect.addon, "suspect", a.suspect.confidence end
+    if a and a.suspect and a.suspect.addon then
+        return a.suspect.addon, a.suspect.from == "named" and "named" or "suspect", a.suspect.confidence
+    end
     if a and a.named and a.named.addon then return a.named.addon, "named" end
     return nil
 end
@@ -193,16 +196,18 @@ end
 ------------------------------------------------------------
 
 -- Installed addons a player could report: loaded ones, plus `include` (a captured
--- problem's addon, loaded or not); Bugsy and Blizzard's own left out. Sorted by title.
+-- problem's addon, loaded or not); Blizzard's own left out. Bugsy is one of them, with its
+-- own version and destination (#56): a Bugsy problem that raised no error is reported here.
+-- Sorted by title.
 function M.AddonChoices(include)
     local out, seen = {}, {}
     for _, a in ipairs(API.AddOnList()) do
-        if (a.loaded or a.name == include) and a.name ~= ADDON and not a.name:match("^Blizzard_") then
+        if (a.loaded or a.name == include) and not a.name:match("^Blizzard_") then
             seen[a.name] = true
             out[#out + 1] = { name = a.name, title = M.Title(a.name), version = ns.Context.version(a.name), loaded = a.loaded }
         end
     end
-    if include and not seen[include] and include ~= ADDON then
+    if include and not seen[include] then
         out[#out + 1] = { name = include, title = M.Title(include), version = ns.Context.version(include), loaded = false }
     end
     table.sort(out, function(x, y) return x.title:lower() < y.title:lower() end)
@@ -230,11 +235,22 @@ M.DRAFT_KEYS = { addon = true, description = true, expected = true, steps = true
 function M.NewDraft(mode, problemId)
     local d = { mode = mode, problemId = problemId, step = 1, version = 0, format = "markdown" }
     if mode == "problem" then
-        local p = ns.Store.Get(problemId)
-        local name, how, confidence = M.AddonOf(p)
-        d.addon, d.guess, d.guessHow, d.guessConfidence = name, name ~= nil, how, confidence
+        -- guess: the addon is Bugsy's to fill in until the player picks one (an empty
+        -- preselection included: Bugsy couldn't tell yet)
+        d.guess = true
+        M.Preselect(d, ns.Store.Get(problemId))
     end
     return d
+end
+
+-- Bugsy's preselection, from the problem `p` as it is now. A repeat through another addon
+-- can change the problem's attribution (the same group, a new suspect); the report attaches
+-- the attribution as it is when it is rendered, so the preselection is read again then, from
+-- the same problem (#51). The player's own pick is never changed.
+function M.Preselect(d, p)
+    if not d.guess then return end
+    local name, how, confidence = M.AddonOf(p)
+    d.addon, d.guessHow, d.guessConfidence = name, how, confidence
 end
 
 -- Changes one answer; any change makes the rendered report stale.
@@ -265,6 +281,15 @@ end
 -- them: it is in the next render, when an answer changes or the report is prepared again.
 function M.Render(d)
     if d.rendered and d.rendered.version == d.version then return d.rendered end
+    local p = d.mode == "problem" and ns.Store.Get(d.problemId)
+    if d.mode == "problem" and not p then
+        d.rendered = { version = d.version, error = L["This problem was cleared."] }
+        return d.rendered
+    end
+    -- Bugsy's preselection from the attribution this report attaches (#51): the heading, the
+    -- short text, the destination and the Review step's summary name the same addon as
+    -- Involved. Read here, not on a cached render, so they never come from two snapshots.
+    if p then M.Preselect(d, p) end
     local answers = {
         description = d.description, expected = d.expected, steps = d.steps,
         noVisibleProblem = (d.mode == "problem" and d.noVisible) or nil, addon = d.addon,
@@ -272,12 +297,7 @@ function M.Render(d)
         addonSource = d.addon and (d.guess and d.guessHow or "player") or nil,
     }
     local r
-    if d.mode == "problem" then
-        local p = ns.Store.Get(d.problemId)
-        if not p then
-            d.rendered = { version = d.version, error = L["This problem was cleared."] }
-            return d.rendered
-        end
+    if p then
         r = ns.Report.ForProblem(p, answers)
     else
         r = ns.Report.Manual(d.addon, answers)

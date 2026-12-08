@@ -97,7 +97,11 @@ occurrences       [ {                                 -- the first 2 and the las
 attribution       { named = { addon, source ("ADDON_ACTION" | "taint-message") } | null,
                     inStack = [ { folder, library, host } ],
                     suspect = { addon, library, confidence ("low" | "medium"),
-                                evidence = [ "<text>" ] } | null }
+                                evidence = [ "<text>" ],
+                                from ("named" | absent) } | null }
+                  -- #51: `from = "named"` marks the fallback suspect made from `named` alone
+                  -- (no addon frame in the stack): the report says WoW named the addon, not
+                  -- that it appears involved. Absent on older data: read as before.
 
 addons            [ { name, title, version, release, commit, loaded, registered } ]
                   -- `release`/`commit` only when the author registered them; never inferred
@@ -117,7 +121,9 @@ player            { description, doing, happened, expected, noVisibleProblem, st
                               -- player's). Absent with no addon. A reader without it takes
                               -- `addon` as before.
                               -- The addon a report is about (Report.Subject): player.addon, else
-                              -- attribution.suspect, else attribution.named. The Markdown heading,
+                              -- attribution.suspect ("named" when its `from` says so), else
+                              -- attribution.named. Bugsy's preselection is read from the
+                              -- attribution the report attaches, when it is rendered. The Markdown heading,
                               -- the short text and `destination` all follow it.
 
 explanations      [ { id, rev, builds = { min, max }, confidence, summary, investigate, ref,
