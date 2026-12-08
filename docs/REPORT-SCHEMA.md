@@ -54,7 +54,8 @@ capture           { mode ("native" | "collector" | "displaced" | "chained" | "fr
                                 skipped,             -- errors not passed on (not a capture loss)
                                 timingUnavailable } | absent }
                   -- the minimal report keeps capture = { mode, localsEnabled, health, forward }
-                  -- as bounded scalars
+                  -- as bounded scalars, client = { version, build, locale } and the problem's
+                  -- kind, title, count, countIncomplete, firstSeen and lastSeen
 
 problem           { id, kind ("error" | "warning" | "blocked" | "forbidden" | "handled" | "manual"),
                     title, count, countIncomplete (bool: count is a lower bound),

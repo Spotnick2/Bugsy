@@ -522,7 +522,8 @@ under "Possible explanation (not a diagnosis)". Initial rules, worded to their e
   **One snapshot a render** (#58): Review's summary (the problem's title and count), its privacy
   lines, the full report below it and all three formats come from the same fitted report, the
   short text included (the minimal report when nothing else fits: it then says the evidence was
-  left out). A repeat while the window is open doesn't change them, so they never disagree and a
+  left out, and Review's summary says only the title and count are attached; a lower-bound count
+  says "at least" there as in the texts). A repeat while the window is open doesn't change them, so they never disagree and a
   selected copy isn't rewritten (#52); it is in the next render, when an answer changes or the
   report is prepared again. Nothing
   ever says it was copied or sent: Bugsy can't see the clipboard and sends nothing.
@@ -537,7 +538,7 @@ in order, each applied only while the encoded JSON is over 64 KB: (1) locals; (2
 breadcrumbs and context dropped; (7) one sample; (8) stack and message to 512 bytes; (9) player
 answers to 512 bytes each. If it is still over (which the field caps make unreachable, but the
 code does not assume it), the result is the **minimal report**, built from byte-capped fields only:
-ids, client build and locale, the problem's kind, counts and times, title (≤ 200 bytes), and at
+ids, client version, build and locale, the problem's kind, counts (with `countIncomplete`) and times, title (≤ 200 bytes), and at
 most 8 involved addons as name (≤ 64 bytes) and version (≤ 32 bytes), with `privacy.trimmed =
 ["all evidence: report too large"]`. Its encoded size is checked too (escaping can expand a
 string up to 6×; the caps keep it under 16 KB). If even that check fails, preparation fails

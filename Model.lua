@@ -277,6 +277,8 @@ function M.Render(d)
     local attached = d.mode == "problem" and r.problem and { title = r.problem.title, count = r.problem.count,
         countIncomplete = r.problem.countIncomplete } or nil
     local md, json, fitted = ns.Report.Render(r)
+    -- what the copied texts attach (Codex on #72): the minimal fallback has no evidence
+    if attached then attached.evidence = fitted ~= nil and not ns.Report.EvidenceLeftOut(fitted) end
     -- what the copied texts hold: the fitted report's privacy, not the one before trimming (#43)
     local privacy = fitted and fitted.privacy or {}
     local out = { version = d.version, destination = r.destination or { known = false }, attached = attached,

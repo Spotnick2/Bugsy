@@ -415,9 +415,11 @@ local function minimal(r)
     return {
         capture = capture,
         schema = Report.SCHEMA, reportId = Context.capped(r.reportId, 24), createdAt = n(r.createdAt),
-        client = { build = Context.capped(r.client and r.client.build, 16),
+        client = { version = Context.capped(r.client and r.client.version, 16),
+            build = Context.capped(r.client and r.client.build, 16),
             locale = Context.capped(r.client and r.client.locale, 8) },
         problem = { kind = Context.capped(p.kind, 16), title = Context.capped(p.title, 200), count = n(p.count),
+            countIncomplete = p.countIncomplete == true or nil,
             firstSeen = n(p.firstSeen), lastSeen = n(p.lastSeen) },
         addons = addons,
         -- the title comes from the first occurrence, which the trim steps keep to the last: its
@@ -425,6 +427,12 @@ local function minimal(r)
         privacy = { trimmed = { "all evidence: report too large" }, localsIncluded = false,
             characterUnknown = r.privacy and type(r.privacy.characterUnknown) == "number" and r.privacy.characterUnknown or nil },
     }
+end
+
+-- Whether a fitted report is the minimal one, its message, stack and explanations left out.
+function Report.EvidenceLeftOut(r)
+    local trimmed = type(r) == "table" and type(r.privacy) == "table" and r.privacy.trimmed
+    return type(trimmed) == "table" and trimmed[1] == "all evidence: report too large"
 end
 
 -- JSON that fits Report.MAX_BYTES, trimming the structure (never the output).
@@ -685,11 +693,15 @@ function Report.Short(r)
         add(format("Seen %s%d time%s, last %s", p.countIncomplete and "at least " or "", p.count or 0,
             (p.count == 1) and "" or "s", when(p.lastSeen)))
     end
-    add(format("Client: WoW Forever %s (%s), %s", tostring(c.version), tostring(c.build), tostring(c.locale)))
+    -- only the fields the report has (Codex on #72: an older minimal report has no version)
+    local cl = { "Client: WoW Forever" }
+    if c.version ~= nil then cl[#cl + 1] = " " .. tostring(c.version) end
+    if c.build ~= nil then cl[#cl + 1] = " (" .. tostring(c.build) .. ")" end
+    if c.locale ~= nil then cl[#cl + 1] = ", " .. tostring(c.locale) end
+    add(table.concat(cl))
     -- What this short version leaves to the full report (#58), from the same report the
     -- Markdown and JSON are made of: the reader knows to ask for them.
-    local trimmed = r.privacy and r.privacy.trimmed or {}
-    if trimmed[1] == "all evidence: report too large" then
+    if Report.EvidenceLeftOut(r) then
         add("Evidence: left out, the report was too large to include it.")
     else
         local only, occ = {}, r.occurrences or {}

@@ -429,8 +429,10 @@ local function refreshReview(v, d)
     if d.steps then said[#said + 1] = L["Steps: "] .. ns.UI.escape(d.steps) end
     R.description.body:SetText(#said > 0 and table.concat(said, "\n") or L["Nothing written (optional)."])
     R.attached.head:SetText(L["Attached"])
-    R.attached.body:SetText(p and (L["The error \"%s\" (%d occurrences): its message, stack and Bugsy's reading."]):format(ns.UI.escape(tostring(p.title)), p.count or 0)
-        or L["No error: a report from you, with your game and addon versions."])
+    local seen = p and ((p.countIncomplete and L["at least %d occurrences"] or L["%d occurrences"]):format(p.count or 0))
+    R.attached.body:SetText(not p and L["No error: a report from you, with your game and addon versions."]
+        or p.evidence and (L["The error \"%s\" (%s): its message, stack and Bugsy's reading."]):format(ns.UI.escape(tostring(p.title)), seen)
+        or (L["The error \"%s\" (%s), its title and count only: the report is too large to include its message, stack or Bugsy's reading."]):format(ns.UI.escape(tostring(p.title)), seen))
     R.environment.head:SetText(L["Versions and environment"])
     R.environment.body:SetText(ns.UI.escape(("WoW Forever %s (%s), %s"):format(tostring(client.version), tostring(client.build), tostring(client.locale))))
     R.destination.head:SetText(L["Where to report it"])

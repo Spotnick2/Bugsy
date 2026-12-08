@@ -425,6 +425,13 @@ check(minOut.short:find("Evidence: left out, the report was too large to include
     "#58: the short text says the evidence was left out")
 check(not minOut.short:find("Stack:", 1, true) and not minOut.short:find("Error (build", 1, true),
     "#58: and doesn't carry the evidence the others dropped")
+check(minOut.short:find("Client: WoW Forever 1.60.1 (", 1, true), "#58: the minimal report keeps the client's version")
+check(not minOut.short:find("nil", 1, true), "#58: and the short text prints no nil")
+-- a minimal report without a version (an older one, Codex on #72): the fields it has
+local noVer = parseJson(minOut.json)
+noVer.client.version = nil
+local noVerShort = Report.Short(noVer)
+check(noVerShort:find("Client: WoW Forever (", 1, true) and not noVerShort:find("nil", 1, true), "#58: no version: no nil")
 -- What the short version leaves to the full report, from that same report.
 local shortR = Report.ForProblem(problemTitled("lost a bag"))
 local o1 = shortR.occurrences[1]
