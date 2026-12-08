@@ -231,4 +231,30 @@ EventRegistry.RegisterCallback = realRegister
 seterrorhandler = realSet
 setCollector(nil)
 
+-- #55: a collector present before Bugsy loads is read at our install, before our
+-- ADDON_LOADED: its errors' locals follow the saved setting, not the default.
+local function earlyCollector(db)
+    WoW.reset()
+    local b = standIn(9)
+    table.insert(b.db, { message = "read at install", stack = stackAt("TestAddon", "Core.lua", 7), session = 9,
+        time = 1, counter = 1, locals = "collected = 1" })
+    setCollector(b)
+    seterrorhandler = function() end            -- the collector's no-op
+    local n = loadAddon({ db = db })
+    drain()
+    seterrorhandler = realSet
+    setCollector(nil)
+    local p
+    for _, q in ipairs(n.Store.List("all", true)) do if q.title == "read at install" then p = q end end
+    return p and p.first[1].locals, n
+end
+local early = earlyCollector({ format = 1, settings = { locals = true } })
+eq(early, "collected = 1", "#55: saved on: the collector's locals are kept")
+early = earlyCollector({ format = 1, settings = { locals = false } })
+eq(type(early) == "table" and early.reason, "off", "#55: saved off: the off marker")
+early = earlyCollector(nil)
+eq(type(early) == "table" and early.reason, "off", "#55: a first install: off")
+early = earlyCollector({ format = 1, settings = { locals = "true" } })
+eq(type(early) == "table" and early.reason, "off", "#55: a non-boolean 'true': off")
+
 done("test_collector")
