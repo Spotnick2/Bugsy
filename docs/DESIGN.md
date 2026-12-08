@@ -246,7 +246,13 @@ memory in one pass with no time budget, bounded by the caps (200 records + 100 c
 From then on each scheduling drains at once instead of arming a timer, so an error from another
 addon's logout handler, dispatched after ours, is stored too. A record leaves the queue before it
 is stored and the queue lives in memory only, so nothing is stored twice or replayed by the next
-session. The order of those events and whether their writes survive is P16 (`shutdown`).
+session. From the first of those events the store is **quiet**: what it stores reaches no change
+listener, so a late delivery's drain, which runs inside the error handler, never reaches the chat
+notice, the sound or the window's redraw (Codex on #70). The first flush leaves `lastExit` in the
+database (the session, the events, the records and count entries waiting then, the deliveries
+after it; bounded, validated at load and read by nothing but the probe), so P16 can tell a run
+that had work pending from one that didn't. The order of those events and whether their writes
+survive is P16 (`shutdown`, rev 2).
 Handled errors from the library wake it through the bridge (§11). Errors before our `ADDON_LOADED` stay in the in-memory queue; the drain does nothing
 until the saved table is adopted, then merges them (P5 checks timer behaviour during load).
 

@@ -221,12 +221,28 @@ end
 -- is stored twice, and nothing is left for the next session to replay. From here on,
 -- schedule() calls this again for each new delivery (another addon's logout handler that
 -- fails after ours): stored at once, never waiting for a timer that won't come.
-function Capture.finish()
+-- The store goes quiet first (Codex on #70): from inside the error handler, a stored problem
+-- must not reach the chat notice, the sound or the window's refresh. What the end found is
+-- kept for the next session (`S.exit`, saved by the sink: P16 checks the probe's run really
+-- left work pending): the event, the records and count entries waiting at the first flush,
+-- and the deliveries after it.
+function Capture.finish(event)
+    local first = not S.closing
     S.closing = true
     S.scheduled = false
     local sink = Capture.sink
     if not sink then return end
+    if first then
+        local queued, counts = Capture.pending()
+        S.exit = { events = { event }, records = queued, counts = counts, late = 0 }
+        if sink.quiet then pcall(sink.quiet) end
+    elseif event == nil then
+        S.exit.late = S.exit.late + 1
+    elseif #S.exit.events < 4 then
+        S.exit.events[#S.exit.events + 1] = event
+    end
     drainPass(sink, Capture.QUEUE_MAX + Capture.COUNT_KEYS, math.huge)
+    if sink.exit then pcall(sink.exit, S.exit) end
 end
 
 -- Tiers ----------------------------------------------------------------------------

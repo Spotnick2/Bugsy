@@ -142,7 +142,7 @@ boot:SetScript("OnEvent", function(_, event, name)
             if Capture.state.hidePopups then pcall(Capture.SuppressPopups) end
             -- the character, before the first sample is stored (#42); again at login if unknown yet
             pcall(function() Store.NoteCharacter(ns.API.PlayerIdentity()) end)
-            Capture.sink = { record = Store.record, count = Store.count }
+            Capture.sink = { record = Store.record, count = Store.count, quiet = Store.Quiet, exit = Store.NoteExit }
             Capture.schedule()
         else
             -- Blizzard's warning window, should it load after Bugsy.
@@ -160,7 +160,7 @@ boot:SetScript("OnEvent", function(_, event, name)
     elseif event == "PLAYER_REGEN_ENABLED" then
         flushNotices()
     elseif event == "PLAYER_LOGOUT" or event == "ADDONS_UNLOADING" then
-        pcall(Capture.finish)        -- what is still in memory, into BugsyDB before it is written
+        pcall(Capture.finish, event) -- what is still in memory, into BugsyDB before it is written
     end
 end)
 

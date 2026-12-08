@@ -27,8 +27,22 @@ function Store.db() return db end
 function Store.session() return db and db.session end
 
 function Store.OnChange(fn) listeners[#listeners + 1] = fn end
+-- Once the session is ending (#54, Codex on #70), records are stored without telling anyone:
+-- no notice, sound or redraw from inside the error handler during teardown.
+local quiet = false
+function Store.Quiet() quiet = true end
 local function changed(what, problem)
+    if quiet then return end
     for _, fn in ipairs(listeners) do pcall(fn, what, problem) end
+end
+
+-- What the session's end found (#54): saved for the next session, which only reads it (the
+-- probe's P16 check). Small and bounded: an event list, three counts and the session.
+function Store.NoteExit(e)
+    if not db or type(e) ~= "table" then return end
+    local events = {}
+    for i = 1, math.min(#(e.events or {}), 4) do events[i] = tostring(e.events[i]) end
+    db.lastExit = { session = db.session, events = events, records = e.records, counts = e.counts, late = e.late }
 end
 
 -- Loading -------------------------------------------------------------------
@@ -201,6 +215,14 @@ function Store.adopt(saved)
     end
 
     local problems = type(saved.problems) == "table" and saved.problems or {}
+    -- the previous session's end (#54): kept when well-formed, else dropped
+    local le = saved.lastExit
+    if type(le) ~= "table" or not isCount(le.session) or not isCount(le.records) or not isCount(le.counts)
+        or not isCount(le.late) then
+        saved.lastExit = nil
+    else
+        le.events = cleanList(le.events, 4, function(v) return isStr(v, 32) and v or nil end)
+    end
     local kept, n = {}, 0
     for id, p in pairs(problems) do
         if validProblem(id, p) and pcall(repairProblem, p) then kept[id] = p; n = n + 1
