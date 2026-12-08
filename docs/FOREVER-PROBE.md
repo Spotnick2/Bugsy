@@ -131,6 +131,7 @@ ships as "verified" until it is measured.
 | P11 | `geterrorhandler()` identity: after we install, does it return our function, and can we tell when someone replaced it? | Detecting a takeover |
 | P12 | Clipboard and EditBox: does Ctrl+C from a read-only multi-line EditBox give back `\|` sequences, tabs, UTF-8 and a 60 KB text exactly as set? How long does `SetText` take for 64 KB? | Export fidelity |
 | P15 | Localization: on a non-English client, are the client-generated texts Bugsy matches translated? `(a secret ... value, while execution tainted by 'X')`, `tainted by 'X'`, `Auras cannot be accessed when secret`, `UNKNOWN ERROR`. Lua core messages and stack lines are expected to stay English. | Only explanations and the "named" attribution depend on them (D15); correctness must not |
+| P16 | The session's end (#54): in what order do `PLAYER_LOGOUT`, `ADDONS_UNLOADING` and `PLAYER_LEAVING_WORLD` fire on a `/reload` and on a full exit, and does each one's write to SavedVariables survive? Are errors raised in the last frame, and from another addon's logout handler, kept? | Whether Bugsy's final drain runs late enough, and nothing queued at the end is lost |
 
 Added after Codex round 1:
 - **P2** also measures the real structure: the handler body inside `pcall`, the level computed in

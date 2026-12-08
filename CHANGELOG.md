@@ -37,6 +37,10 @@
   catching errors itself again. Now the status and new reports say so once it's back. If that
   addon takes over again, Bugsy waits for an error to come through it before saying it still
   receives them.
+- **Errors caught just before a reload or logout are no longer lost.** Bugsy stored errors a
+  moment after catching them, so a reload or a logout right after a burst lost the last few, and
+  an error from another addon while the game was closing was never stored. Now Bugsy stores
+  everything it caught before the game saves its data.
 - **Another addon's broken error-handler replacement can't break Bugsy's catching.** If the
   check of which handler is installed fails, Bugsy counts it as an internal failure and still
   records the error and passes it on.

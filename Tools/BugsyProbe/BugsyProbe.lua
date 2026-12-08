@@ -1364,6 +1364,115 @@ Probe:Steps("frontslow", {
     { text = "Reload to end.", reload = true },
 })
 
+-- The session's end (#54), rev 1. ReloadUI() from our code is blocked (GUIDE §4), so the
+-- owner reloads or exits, and the probe makes sure errors are still waiting in Bugsy's memory
+-- then: while armed, two errors every frame (repeats of one message: past Bugsy's capture
+-- budget some go to its count map), so the last frame's are queued when the session ends,
+-- their drain timer never firing. At its own PLAYER_LOGOUT and ADDONS_UNLOADING the probe
+-- raises 5 distinct errors each (another addon's logout handler failing), and reads how many
+-- deliveries Bugsy holds in memory just after: 0 means Bugsy stored them at once (its
+-- session already closing), more means they wait for its handler. Every one of the session's
+-- last events is logged in order, with Bugsy's waiting count at entry, so the next session
+-- shows the order and which writes survived. After the reload (and after the exit), the
+-- probe counts each set in BugsyDB against what it raised.
+local SD = { perFrame = 2, atEvent = 5 }
+local sdFrame = CreateFrame("Frame")
+local function sdWaiting()
+    local B = G("Bugsy")
+    if not (B and B.Status) then return -1 end
+    local ok, _, _, _, pending = pcall(B.Status)
+    return ok and pending or -1
+end
+-- Raised from this one line, so each set is one problem per message.
+local function sdRaise(text) error(text, 0) end
+local function sdTally(text)
+    local db = G("BugsyDB")
+    local n = 0
+    for _, p in pairs(type(db) == "table" and type(db.problems) == "table" and db.problems or {}) do
+        if type(p) == "table" and type(p.title) == "string" and p.title:find(text, 1, true) == 1
+            and type(p.count) == "number" then
+            n = n + p.count + (type(p.unconfirmedRepeats) == "number" and p.unconfirmedRepeats or 0)
+        end
+    end
+    return n
+end
+local function sdPrefix(t) return "BugsyProbe shutdown " .. t.phase .. " r" .. t.run end
+local function sdArm(phase)
+    if type(securecallfunction) ~= "function" then return false, "securecallfunction is missing" end
+    BugsyProbeDB.shutdown = BugsyProbeDB.shutdown or {}
+    local t = { run = ("%.0f"):format(GetTime() * 1000), phase = phase, raised = 0, events = {}, armed = true }
+    BugsyProbeDB.shutdown[phase] = t
+    local text = sdPrefix(t) .. " every frame"
+    sdFrame:SetScript("OnUpdate", function()
+        if not t.armed then return end
+        for _ = 1, SD.perFrame do
+            t.raised = t.raised + 1
+            pcall(securecallfunction, sdRaise, text)
+        end
+    end)
+    return true, ("%d errors a frame until the session ends"):format(SD.perFrame)
+end
+sdFrame:SetScript("OnEvent", function(_, event)
+    local all = BugsyProbeDB and BugsyProbeDB.shutdown
+    if type(all) ~= "table" then return end
+    for _, t in pairs(all) do
+        if type(t) == "table" and t.armed ~= nil and not t.tallied then
+            local e = { event = event, seq = #t.events + 1, ms = debugprofilestop(), waitingAtEntry = sdWaiting() }
+            t.events[#t.events + 1] = e
+            if t.armed and (event == "PLAYER_LOGOUT" or event == "ADDONS_UNLOADING") then
+                for i = 1, SD.atEvent do
+                    pcall(securecallfunction, sdRaise, sdPrefix(t) .. " at " .. event .. " " .. ("abcde"):sub(i, i))
+                end
+                t["raisedAt" .. event] = SD.atEvent
+                e.waitingAfterRaise = sdWaiting()
+            end
+        end
+    end
+end)
+Probe:RegisterEvents(sdFrame, { "PLAYER_LOGOUT", "ADDONS_UNLOADING", "PLAYER_LEAVING_WORLD" })
+-- The next session: what Bugsy kept of each set.
+local function sdCount(phase)
+    return function()
+        local t = BugsyProbeDB.shutdown and BugsyProbeDB.shutdown[phase]
+        if not t then return false, "nothing armed for " .. phase end
+        t.armed = false
+        sdFrame:SetScript("OnUpdate", nil)
+        local p = sdPrefix(t)
+        t.keptFrames = sdTally(p .. " every frame")
+        t.keptLogout = sdTally(p .. " at PLAYER_LOGOUT")
+        t.keptUnloading = sdTally(p .. " at ADDONS_UNLOADING")
+        t.tallied = true
+        local order = {}
+        for _, e in ipairs(t.events) do
+            order[#order + 1] = ("%s(waiting %s%s)"):format(e.event, tostring(e.waitingAtEntry),
+                e.waitingAfterRaise and (", after raising " .. e.waitingAfterRaise) or "")
+        end
+        return true, ("frames: raised %d, kept %d; at PLAYER_LOGOUT: raised %s, kept %d; at ADDONS_UNLOADING: raised %s, kept %d; order: %s")
+            :format(t.raised, t.keptFrames, tostring(t.raisedAtPLAYER_LOGOUT), t.keptLogout,
+                tostring(t.raisedAtADDONS_UNLOADING), t.keptUnloading, table.concat(order, " > "))
+    end
+end
+local function sdAllKept(phase)
+    return function()
+        local t = BugsyProbeDB.shutdown and BugsyProbeDB.shutdown[phase] or {}
+        return t.keptFrames == t.raised and t.keptLogout == (t.raisedAtPLAYER_LOGOUT or 0)
+            and t.keptUnloading == (t.raisedAtADDONS_UNLOADING or 0), "each set kept in full"
+    end
+end
+
+Probe:Steps("shutdown", {
+    title = "Errors waiting when the session ends (#54)", rev = 1,
+    { text = "Press Run: the probe raises 2 test errors every frame from now on (Bugsy's chat line about them is expected). Then go on and reload.",
+      run = function() return sdArm("reload") end },
+    { text = "Reload now, while the errors keep coming.", reload = true },
+    { text = "Counting what Bugsy kept across the reload.", auto = true, run = sdCount("reload"), check = sdAllKept("reload") },
+    { text = "Press Run: the same again, then exit the game fully and start it again.",
+      run = function() return sdArm("exit") end },
+    { text = "Exit the game now (while the errors keep coming), start it again and log in with this character.", reload = "exit" },
+    { text = "Counting what Bugsy kept across the exit.", auto = true, run = sdCount("exit"), check = sdAllKept("exit") },
+    { text = "Reload to end the procedure.", reload = true },
+})
+
 Probe:RegisterEvents(boot, { "ADDON_LOADED" })
 boot:SetScript("OnEvent", function(_, _, name)
     if name ~= ADDON then return end

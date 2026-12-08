@@ -123,6 +123,10 @@ local boot = G("CreateFrame")("Frame")
 boot:RegisterEvent("ADDON_LOADED")
 boot:RegisterEvent("PLAYER_LOGIN")
 boot:RegisterEvent("PLAYER_REGEN_ENABLED")
+-- #54: the session's last events, before SavedVariables are written (a reload, a logout, an
+-- exit). Guarded: an event this client doesn't know is not an error at load.
+pcall(boot.RegisterEvent, boot, "PLAYER_LOGOUT")
+pcall(boot.RegisterEvent, boot, "ADDONS_UNLOADING")
 boot:SetScript("OnEvent", function(_, event, name)
     if event == "ADDON_LOADED" then
         if name == ADDON then
@@ -155,6 +159,8 @@ boot:SetScript("OnEvent", function(_, event, name)
         if ns.Theme then pcall(ns.Theme.Decide) end
     elseif event == "PLAYER_REGEN_ENABLED" then
         flushNotices()
+    elseif event == "PLAYER_LOGOUT" or event == "ADDONS_UNLOADING" then
+        pcall(Capture.finish)        -- what is still in memory, into BugsyDB before it is written
     end
 end)
 
