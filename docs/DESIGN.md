@@ -436,7 +436,8 @@ Separate fields, never merged:
 - **`suspect`**: Bugsy's guess with `evidence` and `confidence` (`low` / `medium`): the first frame
   from the top that is not `Blizzard_` and not a library, past the leading run of Bugsy's capture
   plumbing (`Attr.PLUMBING`: `Capture.lua`, whose frames sit on top when a stack level lands
-  short); else a library's host (low); else `named` (low). Any other Bugsy frame counts like an
+  short); else a library's host (low); else `named` (low, marked `from = "named"`: the report
+  then says WoW named it, #51). Any other Bugsy frame counts like an
   addon's (#56): a failure in `UI.lua` above another addon's caller is Bugsy's, reported to Bugsy's
   own page. `inStack` keeps every frame, the plumbing's folder included, and the grouping
   signatures are unchanged. A failure raised inside `Capture.lua` itself is left without a suspect
@@ -552,7 +553,8 @@ under "Possible explanation (not a diagnosis)". Initial rules, worded to their e
   (a searchable addon picker that starts on "Choose an addon..." and never picks one for the
   player; it lists the loaded addons, Bugsy included with its own version and page (#56), never
   Blizzard's own; for a captured problem the addon Bugsy points at is preselected, saying it's Bugsy's
-  reading; a multiline description, optional expected and steps; "I didn't notice a visible
+  reading, and it stays Bugsy's reading in the report until the player picks an addon, the same
+  one included (#51: `player.addonSource`); a multiline description, optional expected and steps; "I didn't notice a visible
   problem" only for a captured error), **2 Review** (a readable summary: the addon, what the player
   wrote, what is attached, versions, where to report, the privacy note; the full report
   expandable), **3 Copy & report** ("Ready to copy"; the addon's page when its TOC has one, else

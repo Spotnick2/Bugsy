@@ -117,7 +117,8 @@ function Attr.attribute(occ)
                 .. libraryHost.host .. ", which may not be the addon that used it" } }
     end
     if not suspect and named then
-        suspect = { addon = named.addon, confidence = "low",
+        -- `from`: the game's naming is all there is (#51), so a report says WoW named it
+        suspect = { addon = named.addon, confidence = "low", from = "named",
             evidence = { "named by the client (" .. named.source .. "); no addon frame in the stack" } }
     end
     if suspect and named and suspect.addon ~= named.addon then

@@ -147,6 +147,7 @@ local function cleanAttribution(a)
             return nil
         end
         suspect.evidence = cleanList(suspect.evidence, 10, str)
+        if suspect.from ~= "named" then suspect.from = nil end   -- #51: the one value it has
     end
     a.inStack = cleanList(a.inStack, 20, function(f)
         if type(f) == "table" and isStr(f.folder, 200) and optStr(f.library, 200) and optStr(f.host, 200) then return f end
