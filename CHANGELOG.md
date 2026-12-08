@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Bugsy's own errors can be reported to Bugsy.** An error in Bugsy's own code used to be blamed
+  on whichever addon called it, or on nobody. It now points at Bugsy, and its report goes to
+  Bugsy's page. Bugsy is also in the addon list of "Report a problem", for a Bugsy problem that
+  shows no error. Errors from other addons are attributed as before.
+
 - **A [View] link in the chat line.** When Bugsy catches a new problem, its chat line now ends
   with [View]: click it to open Bugsy's window on that problem, without typing a command.
 
