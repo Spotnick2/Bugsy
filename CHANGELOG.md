@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Changing the window's look no longer builds it again each time.** Choosing the look that's
+  already on does nothing, and switching back to a look reuses the window it had. The window keeps
+  its place, size, search, selection and the report you were writing.
 - **A [View] link in the chat line.** When Bugsy catches a new problem, its chat line now ends
   with [View]: click it to open Bugsy's window on that problem, without typing a command.
 

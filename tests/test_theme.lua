@@ -179,6 +179,154 @@ eq(r.built, nil, "Glass UI told it wasn't built after all")
 eq(r.reason, "build-failed", "and why")
 WoW.glassFail = nil
 
+-- #59: a look choice builds a window only for an appearance not built yet. The client
+-- never frees a frame, so CreateFrame is counted: the same look chosen again creates
+-- nothing, and alternating looks creates only the first window of each.
+WoW.reset()
+local lib = WoW.newLibGlass(12)
+local news, realNew = 0, lib.New
+lib.New = function(...) news = news + 1; return realNew(...) end
+ns = loadAddon()
+T, UI = ns.Theme, ns.UI
+for i = 1, 3 do WoW.raise("problem " .. i); drain() end
+UI.Show()
+local made, realCreate = 0, rawget(_G, "CreateFrame")
+rawset(_G, "CreateFrame", function(...) made = made + 1; return realCreate(...) end)
+local forever = UI.frame()
+eq(forever.appearance, "forever", "the window knows its appearance")
+local renders = UI.renders
+fire(forever.statusBtn)
+check(forever.statusPanel:IsShown(), "the status details open")
+for _ = 1, 5 do T.SetChoice("forever") end
+check(UI.state.statusOpen and forever.statusPanel:IsShown(), "not hidden and shown again: the status details stay open")
+eq(made, 0, "the active Forever look chosen five times: no frame created")
+eq(UI.frame(), forever, "the same window")
+check(forever:IsShown(), "still shown")
+check(UI.renders > renders, "redrawn (the look button's label)")
+ns.Bugsy.Slash("look forever")
+eq(made, 0, "/bugsy look forever: none either")
+-- The first Pearl: one window built.
+local sel = ns.Store.List("session", true)[2].id
+UI.state.selected = sel
+ns.ReportUI.OpenFor(sel)
+local d = UI.state.draft
+ns.Model.SetDraft(d, "description", "typed before the looks changed")
+T.SetChoice("pearl")
+local pearl = UI.frame()
+local built = made
+check(built > 0 and pearl ~= forever, "the first Pearl builds its window")
+eq(pearl.appearance, "glass:pearl", "keyed by its preset")
+eq(news, 1, "one LibGlass instance")
+for _ = 1, 5 do T.SetChoice("pearl") end
+eq(made, built, "Pearl chosen again: no frame created")
+-- Moved and resized in Pearl, then alternating.
+pearl:SetSize(900, 640)
+pearl.GetLeft = function() return 120 end   -- the pinned kit's frames have no GetLeft/GetTop
+pearl.GetTop = function() return 700 end
+T.SetChoice("forever")
+eq(UI.frame(), forever, "back to Forever: the Forever window again")
+eq(made, built, "no frame created")
+check(forever:IsShown() and not pearl:IsShown(), "shown in place of Pearl's")
+eq(BugsyFrame, forever, "the published alias follows")
+eq(forever:GetWidth(), 900, "where Pearl's was: its width")
+eq(forever:GetHeight(), 640, "its height")
+eq(BugsyDB.window.left, 120, "the place saved")
+eq(ns.ReportUI.view(), forever.views.report, "the report view is the Forever window's")
+eq(ns.ReportUI.view().describe.edit:GetText(), "typed before the looks changed", "the draft shown in it")
+for _ = 1, 4 do T.SetChoice("pearl"); T.SetChoice("forever") end
+eq(made, built, "four more round trips: no frame created")
+eq(news, 1, "and no new LibGlass instance")
+T.SetChoice("pearl")
+eq(UI.frame(), pearl, "Pearl's window again")
+eq(UI.state.draft, d, "the draft kept")
+eq(ns.ReportUI.view(), pearl.views.report, "its report view in use")
+ns.ReportUI.Go(2)
+check(pearl.views.report.review.description.body:GetText():find("typed before the looks changed", 1, true),
+    "Review in the reused window shows the answers")
+ns.ReportUI.Go(1)
+-- The addon list open in one window is closed when that window comes back.
+local rv = pearl.views.report
+fire(rv.picker)
+check(rv.pickerPanel:IsShown(), "Pearl's addon list opened")
+T.SetChoice("forever"); T.SetChoice("pearl")
+check(not rv.pickerPanel:IsShown(), "closed when Pearl's window comes back")
+ns.ReportUI.Back()
+eq(UI.state.selected, sel, "the selection kept")
+-- Pearl's window was built on the report view: its list rows are made now, the first
+-- time its list is drawn (rows are made on demand, as many as the list shows).
+check(made > built, "Pearl's list rows made when its list is first drawn")
+built = made
+-- A search kept across the round trip, shown in the window that comes back.
+UI.state.query = "problem 2"
+UI.Refresh()
+T.SetChoice("forever")
+eq(forever.search.edit:GetText(), "problem 2", "the Forever window shows the search")
+UI.state.query = ""
+T.SetChoice("pearl")
+eq(pearl.search.edit:GetText(), "", "and Pearl's the cleared one")
+eq(made, built, "still no frame created")
+-- A hidden window stays hidden through look changes.
+pearl:Hide()
+T.SetChoice("forever")
+check(not forever:IsShown() and not pearl:IsShown(), "hidden: no window shown")
+UI.Show()
+eq(UI.frame(), forever, "opened: the Forever window")
+rawset(_G, "CreateFrame", realCreate)
+
+-- #59: following Glass UI on the preset the own Pearl uses draws the same window; another
+-- preset is another appearance, built once.
+WoW.reset()
+lib = WoW.newLibGlass(12)
+news, realNew = 0, lib.New
+lib.New = function(...) news = news + 1; return realNew(...) end
+WoW.newSuite()
+WoW.suiteAnswer = "not-following"
+ns = loadAddon()
+T, UI = ns.Theme, ns.UI
+BugsyDB.settings.followGlassUI = false
+T.SetChoice("pearl")
+UI.Show()
+pearl = UI.frame()
+made = 0
+rawset(_G, "CreateFrame", function(...) made = made + 1; return realCreate(...) end)
+WoW.suiteAnswer = { name = "pearl", preset = "pearl" }
+T.SetChoice("follow")
+eq(T.Following(), true, "following Glass UI")
+eq(UI.frame(), pearl, "its preset is Pearl's: the same window")
+eq(made, 0, "no frame created")
+WoW.suiteAnswer = { name = "frost", preset = "frost" }
+T.SetChoice("follow")
+check(UI.frame() ~= pearl and UI.frame().appearance == "glass:frost", "another preset: its own window")
+local frost = UI.frame()
+built = made
+for _ = 1, 3 do T.SetChoice("pearl"); T.SetChoice("follow") end
+eq(UI.frame(), frost, "alternating with it: the frost window again")
+eq(made, built, "nothing built after the first")
+eq(news, 2, "one LibGlass instance per preset, reused")
+rawset(_G, "CreateFrame", realCreate)
+
+-- #59, the stock fallback: a glass build failing after a Forever window exists shows that
+-- window again instead of building another.
+WoW.reset()
+WoW.newLibGlass(12)
+ns = loadAddon()
+T, UI = ns.Theme, ns.UI
+UI.Show()
+forever = UI.frame()
+made = 0
+rawset(_G, "CreateFrame", function(...) made = made + 1; return realCreate(...) end)
+WoW.glassFail = "Reflect"
+T.SetChoice("pearl")
+eq(T.Effective(), "forever", "the glass build failed: Forever")
+eq(UI.frame(), forever, "the Forever window shown again")
+check(forever:IsShown(), "open")
+local partial = made
+WoW.glassFail = nil
+eq(T.SetChoice("pearl"), false, "Pearl refused for the session")
+T.SetChoice("forever")
+eq(made, partial, "nothing built after the failed attempt")
+rawset(_G, "CreateFrame", realCreate)
+
 -- Junk look settings read as the defaults.
 WoW.reset()
 ns = loadAddon({ db = { format = 1, settings = { look = "neon", followGlassUI = "maybe" },

@@ -1520,6 +1520,100 @@ Probe:Steps("shutdown", {
     { text = "Reload to end the procedure.", reload = true },
 })
 
+------------------------------------------------------------
+-- Look changes (#59): a look builds a window only the first time. The probe changes the
+-- look itself through /bugsy look and counts every CreateFrame while it does (nothing
+-- else runs inside that synchronous loop), plus the windows published as BugsyFrame.
+------------------------------------------------------------
+
+local LK = { counting = false, made = 0 }
+
+local function lkCount(fn)
+    if not LK.hooked then
+        LK.hooked = true
+        hooksecurefunc("CreateFrame", function() if LK.counting then LK.made = LK.made + 1 end end)
+    end
+    LK.made, LK.counting = 0, true
+    local ok, err = pcall(fn)
+    LK.counting = false
+    if not ok then say("look step failed: " .. tostring(err)) end
+    return LK.made
+end
+
+local function lkRun()
+    local B = G("Bugsy")
+    if not (type(B) == "table" and B.Slash) then return false, "Bugsy isn't loaded" end
+    local s = type(BugsyDB) == "table" and type(BugsyDB.settings) == "table" and BugsyDB.settings or {}
+    local t = { at = time(), before = { look = s.look, follow = s.followGlassUI } }
+    BugsyProbeDB.looks = t
+    local function window() return G("BugsyFrame") end
+    B.Slash("look forever")
+    if not (window() and window():IsShown()) then B.Slash("show") end
+    local forever = window()
+    t.sameForever = lkCount(function() for _ = 1, 10 do B.Slash("look forever") end end)
+    t.sameWindow = window() == forever
+    t.firstPearl = lkCount(function() B.Slash("look pearl") end)
+    t.pearl = window() ~= forever
+    if t.pearl then
+        local pearl = window()
+        t.samePearl = lkCount(function() for _ = 1, 10 do B.Slash("look pearl") end end)
+        local seen, n = {}, 0
+        t.alternate = lkCount(function()
+            for _ = 1, 10 do
+                B.Slash("look forever"); seen[window()] = true
+                B.Slash("look pearl"); seen[window()] = true
+            end
+        end)
+        for _ in pairs(seen) do n = n + 1 end
+        t.windows = n
+        t.backToPearl = window() == pearl
+    end
+    -- One screenshot per look, then the player's own look back.
+    local function restore()
+        local b = t.before
+        if b.follow ~= false and G("GlassUI") then B.Slash("look follow")
+        else B.Slash("look " .. (b.look == "pearl" and "pearl" or "forever")) end
+        t.done = true
+    end
+    B.Slash("look forever")
+    C_Timer.After(0.5, function()
+        Probe:Screenshot("looks-forever", function()
+            if not t.pearl then return restore() end
+            B.Slash("look pearl")
+            C_Timer.After(0.5, function() Probe:Screenshot("looks-pearl", restore) end)
+        end)
+    end)
+    return true, ("Forever x10: %d frames; first Pearl: %d"):format(t.sameForever, t.firstPearl)
+end
+
+local function lkVerdict()
+    local t = BugsyProbeDB.looks
+    if not (t and t.done) then return false, "not run" end
+    local ok = t.sameForever == 0 and t.sameWindow
+    local text = ("Forever chosen 10 times: %d frames, same window %s"):format(t.sameForever, tostring(t.sameWindow))
+    if t.pearl then
+        ok = ok and t.samePearl == 0 and t.alternate == 0 and t.windows == 2 and t.backToPearl
+        text = text .. ("; Pearl 10 times: %d; 10 round trips: %d frames, %d windows"):format(t.samePearl, t.alternate, t.windows)
+    else
+        text = text .. "; Pearl not available (no LibGlass loaded): Forever only"
+    end
+    t.pass = ok
+    return ok, text
+end
+
+Probe:Steps("looks", {
+    title = "Look changes build each window once (#59)", rev = 1,
+    { text = "For Pearl, a Glass addon (one that loads LibGlass) must be enabled. Press Run: the probe opens Bugsy and changes its look itself (Forever 10 times, Pearl 10 times, then 10 round trips), counting the frames created, takes a screenshot of each look and puts your look back. Bugsy's chat lines about the look are expected.",
+      run = lkRun },
+    { text = "Waiting for the screenshots (about 3 s).", wait = function()
+        local t = BugsyProbeDB.looks
+        return t and t.done, "taking screenshots"
+    end, timeout = 20 },
+    { text = "The counts.", auto = true, run = lkVerdict },
+    { text = "Switch the look a few times yourself with the look button in Bugsy's header. Does each look draw fully (header, list, details, footer), with nothing doubled or missing?", ask = true },
+    { text = "Reload to end the procedure.", reload = true },
+})
+
 Probe:RegisterEvents(boot, { "ADDON_LOADED" })
 boot:SetScript("OnEvent", function(_, _, name)
     if name ~= ADDON then return end

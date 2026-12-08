@@ -146,6 +146,10 @@ end
 
 local frame          -- the published window
 local building       -- the root under construction (never shown before it's complete)
+-- Every window built, by appearance (Theme.Appearance): one each, kept and shown again
+-- when the player comes back to that look (#59). The client never frees a frame, so a
+-- look change builds a window only the first time; the windows are at most the looks.
+local windows = {}
 
 local function saveGeometry(f)
     local db = Store.db()
@@ -569,6 +573,7 @@ local function buildWindow()
     end)
     f:SetScript("OnHide", function() W.CloseMenu(); state.statusOpen = false; state.confirmClear = false end)
     f.look = Theme.Effective()
+    f.appearance = Theme.Appearance()
     building = nil
     return f
 end
@@ -584,28 +589,49 @@ local function publish(f)
     end
 end
 
+-- A window built earlier, published again: where the last one was, the search it showed
+-- and its own report view (#59). The draft, step and selection are UI.state's, shared.
+local function reuse(f)
+    placeWindow(f)
+    if f.search then f.search:setValue(state.query) end
+    if ns.ReportUI and ns.ReportUI.Use then ns.ReportUI.Use(f) end
+    publish(f)
+    return f
+end
+
 -- Builds the window in the session's look; a failed glass build is recorded and the
--- window is built once more in the Forever look.
+-- window is built once more in the Forever look (or the Forever window, if one was built).
 function UI.Build()
     local look = Theme.Effective()
+    local kept = windows[Theme.Appearance()]
+    if kept then return reuse(kept) end
     local ok, f = pcall(buildWindow)
     if not ok then
         if building then building:Hide(); building = nil end
         if look ~= "glass" then error(f, 0) end      -- a Forever build failing is a bug: Bugsy catches it
         Theme.Fail("window", f)
+        kept = windows[Theme.Appearance()]
+        if kept then return reuse(kept) end
         ok, f = pcall(buildWindow)
         if not ok then
             if building then building:Hide(); building = nil end
             error(f, 0)
         end
     end
+    windows[f.appearance] = f
     publish(f)
     return f
 end
 
--- After a look change: the window again, its state kept, shown if it was.
+-- After a look choice: the window in the new appearance, its state kept, shown if it
+-- was. The same appearance (the look chosen again, or a choice that draws the same
+-- window) keeps the window and only redraws it (#59).
 function UI.Rebuild()
     if not frame then return end
+    if frame.appearance == Theme.Appearance() then
+        UI.Refresh()
+        return
+    end
     local was = frame:IsShown()
     saveGeometry(frame)
     W.CloseMenu()

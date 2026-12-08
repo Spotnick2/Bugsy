@@ -503,7 +503,11 @@ under "Possible explanation (not a diagnosis)". Initial rules, worded to their e
   LibGlass is called only while a window is built; after that, states only recolour our own
   textures. A failed glass build is recorded (`Theme.Failures`), glass is given up for the session,
   and the window is built again in Forever. A look change (the window's menu, the settings,
-  `/bugsy look`) rebuilds the window with its state kept: view, tab, search, selection, draft, step.
+  `/bugsy look`) shows the window in the new look with its state kept: view, tab, search,
+  selection, draft, step, place and size. The client never frees a frame, so each appearance
+  (`Theme.Appearance`: Forever, or glass and its preset) is built once and its window kept: going
+  back to a look shows its window again, and a choice that draws the same appearance (the look
+  chosen again) only redraws it (#59). LibGlass instances are kept per preset the same way.
 - **Settings**: capture locals (off by default, with its privacy note; applies from then on),
   chat notices, the alert sound and its choice, front mode (from the next session). Set by the
   slash command or on **Bugsy's page in Options > AddOns** (#22, `Options.lua`, `/bugsy options`),
