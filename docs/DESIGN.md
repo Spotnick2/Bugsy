@@ -548,8 +548,24 @@ the occurrences' own reasons (`not captured: the setting was off`). The encoder 
 (an invalid byte becomes U+FFFD) and escapes control characters.
 
 Redaction (export only): the player's character and realm names are replaced by `<player>` and
-`<realm>` in every string value and string key (a key that collides after redaction gets a `#2`
-suffix), and listed in `privacy.redactions`. `BugsyDB` is account-wide, so "the player's" means
+`<realm>` in the report's evidence, and listed in `privacy.redactions`. What the walk changes
+follows the schema (`Report.REDACT_SHAPE`, #44):
+- **Kept as they are:** the schema's own keys (`firstSeen` stays, whatever a name), and the values
+  that are identifiers or fixed vocabularies: ids, signatures, the report id, `generator`,
+  `client`, kinds, modes, markers' reasons, Bugsy's privacy note. None is made from a name, so
+  keeping one reveals nothing.
+- **Replaced:** text values (messages, stacks, locals, titles, addon names, answers), and both the
+  keys and values of data maps: `versions`, `context.values`, a breadcrumb's `data`, and any
+  field the shape doesn't list. A data key that collides after redaction gets a `#2` suffix.
+- **Left out:** a destination link with a name in it (an author testing their own addon) isn't
+  rewritten into a broken one: the report drops `url` and says `urlWithheld`. The link is checked
+  as given, percent-decoded, and in lower case against the names in lower case (UTF-8 capitals
+  of Latin-1, Latin Extended-A and Cyrillic included: Lua's own `lower` is ASCII only). The review and
+  Copy steps still show the link as the addon gives it, for the player to open; it is never in
+  the copied text.
+
+A test checks that every field of a built report, a manual one and the minimal one is in the
+shape. `BugsyDB` is account-wide, so "the player's" means
 every character of the account Bugsy knows (#42): the one playing now, the account's
 `characters`, and each sample's `by`. A name is the full name (`GetUnitName("player", false)`:
 first name and surname, which `UnitName` splits since 70374), each of its words, and the realm
