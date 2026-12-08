@@ -7,6 +7,9 @@ local ADDON, ns = ...
 local G = function(name) return rawget(_G, name) end
 ns.G = G
 ns.ADDON = ADDON
+-- The saved table's format (Store.FORMAT): here, so Capture can read the saved settings at
+-- file scope, before Store.lua has loaded (#55).
+ns.DB_FORMAT = 1
 
 -- Safe -----------------------------------------------------------------------
 
