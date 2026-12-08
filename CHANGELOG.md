@@ -34,7 +34,9 @@
 - **The status recovers when another addon hands error catching back to Bugsy.** An addon can
   take over the game's error handler for a while, then give it back. Bugsy then said, until
   `/reload`, that monitoring was interrupted or went through that addon, even though it was
-  catching errors itself again. Now the status and new reports say so once it's back.
+  catching errors itself again. Now the status and new reports say so once it's back. If that
+  addon takes over again, Bugsy waits for an error to come through it before saying it still
+  receives them.
 - **Another addon's broken error-handler replacement can't break Bugsy's catching.** If the
   check of which handler is installed fails, Bugsy counts it as an internal failure and still
   records the error and passes it on.

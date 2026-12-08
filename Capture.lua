@@ -682,8 +682,15 @@ end
 -- Install and watch -----------------------------------------------------------------
 
 -- Records a transition: only when the current handler differs from the last one recorded.
-local function noteChange(afterAddon, action)
-    local current = G("geterrorhandler") and G("geterrorhandler")()
+-- A caller that has already read the handler passes it (`observed`, which may be nil:
+-- hence the count), so the mode and the history use one observation (#47).
+local function noteChange(afterAddon, action, ...)
+    local current
+    if select("#", ...) > 0 then
+        current = ...
+    else
+        current = G("geterrorhandler") and G("geterrorhandler")()
+    end
     if current == S.lastHandler then return end
     S.lastHandler = current
     local list = S.changes
@@ -734,7 +741,7 @@ local function tryFront(current, afterAddon)
     local okG, now = pcall(get)
     if okG and now == Capture.front then
         S.mode = "front"
-        noteChange(afterAddon, "front")
+        noteChange(afterAddon, "front", now)
     else
         S.nextHandler = nil
     end
@@ -753,15 +760,18 @@ function Capture.check(afterAddon)
     local current = get and get()
     -- #47: a wrapper that had replaced us gave our own entry point back. The mode follows
     -- what is installed: native for our handler, front for our front (still passing on to
-    -- the handler it replaced). Nothing is installed or tried here.
+    -- the handler it replaced). Nothing is installed or tried here. The evidence that an
+    -- error came through the wrapper is about that takeover only: the same function
+    -- installed again is "displaced" until an error reaches us through it again.
     if (S.mode == "displaced" or S.mode == "chained")
         and (current == Capture.handler or (current == Capture.front and S.nextHandler)) then
         S.mode = current == Capture.handler and "native" or "front"
-        noteChange(afterAddon, "restored")
+        S.aliveVia = nil
+        noteChange(afterAddon, "restored", current)
         return S.mode
     end
     if current ~= Capture.handler and current ~= Capture.front and current ~= S.lastHandler then
-        noteChange(afterAddon)
+        noteChange(afterAddon, nil, current)
         -- an error already reached us through this very handler: chained, not displaced
         S.mode = (S.aliveVia == current) and "chained" or "displaced"
     end

@@ -79,8 +79,11 @@ seen at the next drain or window open. Then Bugsy tries once to go in front (bel
 that later **gives our entry point back** (it restores the handler it had saved) ends displaced or
 chained at the next check: our handler installed again is native, our front installed again is
 front, still passing on to the handler it replaced (#47). Nothing is installed or tried for it,
-and the transition is recorded with `action = "restored"`. Bugsy records a
-transition only when the current handler differs from the last one recorded:
+and the transition is recorded with `action = "restored"`. The evidence that errors came
+through that wrapper is dropped with it: the same function installed again is displaced until an
+error reaches us through it again. Bugsy records a
+transition only when the current handler differs from the last one recorded, from the same read
+of the handler that set the mode:
 `handlerChanges` keeps the last 5 `{ at, afterAddon, action }` (`action = "front"` for our own
 front installation, `"restored"` for an entry point given back) and counts older ones in
 `handlerChangesDropped`. It enters collector mode only when the collector's global exists
