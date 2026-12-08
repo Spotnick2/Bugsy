@@ -57,6 +57,11 @@
   moment after catching them, so a reload or a logout right after a burst lost the last few, and
   an error from another addon while the game was closing was never stored. Now Bugsy stores
   everything it caught before the game saves its data.
+- **A report's summary and its texts always agree.** If the error happened again while you
+  reviewed a report, the summary counted it but the report text didn't. Now both show the report
+  as prepared, and change together when you edit your answers. When a report is too large to
+  include the error itself, the short text for CurseForge says so instead of including it anyway.
+  It also says what it leaves out, and whether the Markdown report has it or only the JSON one.
 - **Another addon's broken error-handler replacement can't break Bugsy's catching.** If the
   check of which handler is installed fails, Bugsy counts it as an internal failure and still
   records the error and passes it on.

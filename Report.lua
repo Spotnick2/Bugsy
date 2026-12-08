@@ -559,9 +559,11 @@ local function minimal(r)
     return {
         capture = capture,
         schema = Report.SCHEMA, reportId = Context.capped(r.reportId, 24), createdAt = n(r.createdAt),
-        client = { build = Context.capped(r.client and r.client.build, 16),
+        client = { version = Context.capped(r.client and r.client.version, 16),
+            build = Context.capped(r.client and r.client.build, 16),
             locale = Context.capped(r.client and r.client.locale, 8) },
         problem = { kind = Context.capped(p.kind, 16), title = Context.capped(p.title, 200), count = n(p.count),
+            countIncomplete = p.countIncomplete == true or nil,
             firstSeen = n(p.firstSeen), lastSeen = n(p.lastSeen) },
         addons = addons,
         -- the title comes from the first occurrence, which the trim steps keep to the last: its
@@ -569,6 +571,12 @@ local function minimal(r)
         privacy = { trimmed = { "all evidence: report too large" }, localsIncluded = false,
             characterUnknown = r.privacy and type(r.privacy.characterUnknown) == "number" and r.privacy.characterUnknown or nil },
     }
+end
+
+-- Whether a fitted report is the minimal one, its message, stack and explanations left out.
+function Report.EvidenceLeftOut(r)
+    local trimmed = type(r) == "table" and type(r.privacy) == "table" and r.privacy.trimmed
+    return type(trimmed) == "table" and trimmed[1] == "all evidence: report too large"
 end
 
 -- JSON that fits Report.MAX_BYTES, trimming the structure (never the output).
@@ -829,7 +837,37 @@ function Report.Short(r)
         add(format("Seen %s%d time%s, last %s", p.countIncomplete and "at least " or "", p.count or 0,
             (p.count == 1) and "" or "s", when(p.lastSeen)))
     end
-    add(format("Client: WoW Forever %s (%s), %s", tostring(c.version), tostring(c.build), tostring(c.locale)))
+    -- only the fields the report has (Codex on #72: an older minimal report has no version)
+    local cl = { "Client: WoW Forever" }
+    if c.version ~= nil then cl[#cl + 1] = " " .. tostring(c.version) end
+    if c.build ~= nil then cl[#cl + 1] = " (" .. tostring(c.build) .. ")" end
+    if c.locale ~= nil then cl[#cl + 1] = ", " .. tostring(c.locale) end
+    add(table.concat(cl))
+    -- What this short version leaves to the other formats (#58), from the same report they
+    -- are made of, each named where it really is (Codex on #72): the Markdown renders the first
+    -- and the latest occurrence (this text shows the latest), their locals and the
+    -- explanations; only the JSON has the occurrences between, addon context and breadcrumbs.
+    if Report.EvidenceLeftOut(r) then
+        add("Evidence: left out, the report was too large to include it.")
+    else
+        -- (a manual report has one occurrence, without locals: only its context can show)
+        local both, json, occ = {}, {}, r.occurrences or {}
+        if #occ > 1 then both[#both + 1] = "the first occurrence" end
+        if #occ > 2 then json[#json + 1] = (#occ - 2) .. " more occurrence" .. (#occ > 3 and "s" or "") end
+        local shownLocals = #occ > 0 and (hasLocals(occ[1]) or hasLocals(occ[#occ]))
+        if shownLocals then both[#both + 1] = "local variables"
+        elseif anyLocals(occ) then json[#json + 1] = "local variables" end
+        if r.explanations and #r.explanations > 0 then both[#both + 1] = "Bugsy's possible explanation" end
+        local ctx, crumbs
+        for _, x in ipairs(occ) do
+            if type(x.context) == "table" and x.context.values then ctx = true end
+            if type(x.breadcrumbs) == "table" and x.breadcrumbs.items then crumbs = true end
+        end
+        if ctx then json[#json + 1] = "addon context" end
+        if crumbs then json[#json + 1] = "breadcrumbs" end
+        if #both > 0 then add("Also in the Markdown and JSON reports: " .. concat(both, ", ") .. ".") end
+        if #json > 0 then add("In the JSON report only: " .. concat(json, ", ") .. ".") end
+    end
     if pl.noVisibleProblem then add("No visible problem noticed.") end
     if pl.description then add("What happened: " .. fieldText(pl.description)) end
     if pl.expected then add("Expected: " .. fieldText(pl.expected)) end

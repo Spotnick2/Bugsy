@@ -378,6 +378,57 @@ eq(refreshes, 1, "not for a height change alone")
 v.describeScroll:GetScript("OnSizeChanged")(v.describeScroll, v.describeChild:GetWidth() + 50, 300)
 eq(refreshes, 1, "nor for the hidden Describe page")
 ReportUI.Refresh = realRefresh
+-- #58: one snapshot. A repeat while Review is open: the summary keeps the count the text
+-- below it and the three formats were rendered with; an answer's change renders them all
+-- again, together.
+local p58 = ns2.Store.Get(pid)
+local n58 = p58.count
+local function attachedSays(n)
+    return v.review.attached.body:GetText():find("(" .. n .. " occurrence", 1, true) ~= nil
+end
+local function formatsSay(n)
+    local out = M.Render(dr)
+    return out.markdown:find(" · " .. n .. " time", 1, true) ~= nil, out.json:find('"count":' .. n .. ',"firstSeen"', 1, true) ~= nil,
+        out.short:find("Seen " .. n .. " time", 1, true) ~= nil
+end
+check(attachedSays(n58), "#58: the summary says the rendered count (" .. n58 .. ")")
+for _, b in pairs(ns2.Capture.buckets) do b.tokens = b.rate end
+WoW.raise(p58.title)
+drain()
+eq(ns2.Store.Get(pid).count, n58 + 1, "#58: the problem repeated while Review is open")
+UI.Refresh()
+check(attachedSays(n58), "#58: the summary keeps the rendered count")
+local md58, json58, short58 = formatsSay(n58)
+check(md58 and json58 and short58, "#58: and so do the Markdown, the JSON and the short text")
+check(v.reviewText.edit._text:find(" · " .. n58 .. " time", 1, true), "#58: and the full report shown below it")
+M.SetDraft(dr, "description", "I opened the bags, twice")
+UI.Refresh()
+check(attachedSays(n58 + 1), "#58: an answer's change: the summary has the repeat")
+md58, json58, short58 = formatsSay(n58 + 1)
+check(md58 and json58 and short58, "#58: and all three formats, together")
+check(v.reviewText.edit._text:find(" · " .. (n58 + 1) .. " time", 1, true), "#58: and the full report shown below it")
+-- What the summary says is attached follows the fitted report (Codex on #72).
+local function attached58() return v.review.attached.body:GetText() end
+check(attached58():find("occurrences): its message, stack and Bugsy's reading.", 1, true), "#58: the evidence attached, said")
+ns2.Store.Get(pid).countIncomplete = true
+M.SetDraft(dr, "description", "I opened the bags, three times")
+UI.Refresh()
+check(attached58():find("(at least " .. (n58 + 1) .. " occurrences)", 1, true), "#58: a lower-bound count says at least")
+check(M.Render(dr).short:find("Seen at least " .. (n58 + 1) .. " time", 1, true), "#58: as the copied text does")
+local realMax = ns2.Report.MAX_BYTES
+ns2.Report.MAX_BYTES = 300
+M.SetDraft(dr, "description", "I opened the bags, four times")
+UI.Refresh()
+ns2.Report.MAX_BYTES = realMax
+check(M.Render(dr).json:find('"all evidence: report too large"', 1, true), "#58: the minimal fallback")
+check(attached58():find("its title and count only: the report is too large to include its message, stack or Bugsy's reading.", 1, true),
+    "#58: the summary says the evidence isn't attached")
+check(not attached58():find("its message, stack and Bugsy's reading.", 1, true), "#58: and doesn't promise it")
+check(attached58():find("(at least " .. (n58 + 1) .. " occurrences)", 1, true), "#58: the minimal report keeps the lower bound")
+check(M.Render(dr).json:find('"countIncomplete":true', 1, true), "#58: and so does its JSON")
+ns2.Store.Get(pid).countIncomplete = nil
+M.SetDraft(dr, "description", "I opened the bags")
+UI.Refresh()
 fire(v.left)
 eq(dr.step, 1, "Back")
 eq(v.describe.edit:GetText(), "I opened the bags", "the answers survive Back")

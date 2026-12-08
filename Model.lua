@@ -250,7 +250,11 @@ function M.SetDraft(d, key, value)
 end
 
 -- The report for the draft as it is now: rendered once per version. Returns the rendered
--- table { version, markdown, json, short, destination, title, error }.
+-- table { version, markdown, json, short, destination, attached, localsIncluded,
+-- characterUnknown, error }. One snapshot (#58): the Review step's summary (`attached`: the
+-- problem's title and count as reported), its privacy lines and all three formats come from
+-- the same report, as fitted. An error that repeats while the window is open doesn't change
+-- them: it is in the next render, when an answer changes or the report is prepared again.
 function M.Render(d)
     if d.rendered and d.rendered.version == d.version then return d.rendered end
     local answers = {
@@ -268,20 +272,27 @@ function M.Render(d)
     else
         r = ns.Report.Manual(d.addon, answers)
     end
+    -- the problem as this report has it, for the Review step's summary (#58); before
+    -- redaction, as the window shows the player's own data
+    local attached = d.mode == "problem" and r.problem and { title = r.problem.title, count = r.problem.count,
+        countIncomplete = r.problem.countIncomplete } or nil
     -- The window shows the destination as the addon gives it (#44): it is for the player to
     -- open, never in the copied text. Redacting would turn a link with their name in it into
     -- a broken one; the report itself leaves such a link out.
     local destination = ns.Report.copy(r.destination) or { known = false }
     local md, json, fitted = ns.Report.Render(r)
+    -- what the copied texts attach (Codex on #72): the minimal fallback has no evidence
+    if attached then attached.evidence = fitted ~= nil and not ns.Report.EvidenceLeftOut(fitted) end
     -- what the copied texts hold: the fitted report's privacy, not the one before trimming (#43)
     local privacy = fitted and fitted.privacy or {}
-    local out = { version = d.version, destination = destination,
-        localsIncluded = privacy.localsIncluded == true, redactions = r.privacy and r.privacy.redactions,
+    local out = { version = d.version, destination = destination, attached = attached,
+        localsIncluded = privacy.localsIncluded == true,
         characterUnknown = privacy.characterUnknown }   -- #42: older samples, their character unknown
     if not md then
         out.error = L["This report could not be built small enough to copy. Try the problem's technical details instead."]
     else
-        out.markdown, out.json, out.short = md, json, ns.Report.Short(r)
+        -- the short text from the fitted report too (#58): the minimal one when nothing else fit
+        out.markdown, out.json, out.short = md, json, ns.Report.Short(fitted)
     end
     d.rendered = out
     return out

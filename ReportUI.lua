@@ -413,7 +413,9 @@ end
 
 local function refreshReview(v, d)
     local out = M.Render(d)
-    local p = d.mode == "problem" and Store.Get(d.problemId) or nil
+    -- the problem as the rendered report has it (#58), never the live store: a repeat while
+    -- Review is open would make the summary disagree with the text below it
+    local p = out.attached
     local R = v.review
     local client = ns.Context.client()
     R.addon.head:SetText(L["Addon"])
@@ -427,8 +429,10 @@ local function refreshReview(v, d)
     if d.steps then said[#said + 1] = L["Steps: "] .. ns.UI.escape(d.steps) end
     R.description.body:SetText(#said > 0 and table.concat(said, "\n") or L["Nothing written (optional)."])
     R.attached.head:SetText(L["Attached"])
-    R.attached.body:SetText(p and (L["The error \"%s\" (%d occurrences): its message, stack and Bugsy's reading."]):format(ns.UI.escape(p.title), p.count)
-        or L["No error: a report from you, with your game and addon versions."])
+    local seen = p and ((p.countIncomplete and L["at least %d occurrences"] or L["%d occurrences"]):format(p.count or 0))
+    R.attached.body:SetText(not p and L["No error: a report from you, with your game and addon versions."]
+        or p.evidence and (L["The error \"%s\" (%s): its message, stack and Bugsy's reading."]):format(ns.UI.escape(tostring(p.title)), seen)
+        or (L["The error \"%s\" (%s), its title and count only: the report is too large to include its message, stack or Bugsy's reading."]):format(ns.UI.escape(tostring(p.title)), seen))
     R.environment.head:SetText(L["Versions and environment"])
     R.environment.body:SetText(ns.UI.escape(("WoW Forever %s (%s), %s"):format(tostring(client.version), tostring(client.build), tostring(client.locale))))
     R.destination.head:SetText(L["Where to report it"])
