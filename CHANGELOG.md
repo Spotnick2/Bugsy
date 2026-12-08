@@ -37,6 +37,9 @@
   catching errors itself again. Now the status and new reports say so once it's back. If that
   addon takes over again, Bugsy waits for an error to come through it before saying it still
   receives them.
+- **Errors caught while the game loads respect your local variables setting.** With local
+  variables turned on, errors caught before Bugsy finished loading, and those read from another
+  error collector at startup, still came without them. Now they follow your setting from the start.
 - **A report's summary and its texts always agree.** If the error happened again while you
   reviewed a report, the summary counted it but the report text didn't. Now both show the report
   as prepared, and change together when you edit your answers. When a report is too large to
