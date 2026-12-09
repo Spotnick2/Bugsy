@@ -1,22 +1,32 @@
 # Changelog
 
-## Unreleased
+## v1.0.0 - 2026-12-08
 
+New: a [View] link in the chat line, reports that say who picked the addon, and Bugsy's own
+errors reported to Bugsy. Then many fixes, most of them found by a full audit of v0.1.0.
+
+- **A [View] link in the chat line.** When Bugsy catches a new problem, its chat line now ends
+  with [View]: click it to open Bugsy's window on that problem, without typing a command. When
+  several problems share one line (within 10 seconds), it opens the newest.
+- **A report says who picked the addon.** Copying a report straight away no longer calls the addon
+  Bugsy points at "the player's choice": the report says it's Bugsy's reading. Picking it yourself
+  in Prepare report, even when it was already selected, makes it your choice. If you change it to
+  another addon, the report's title now names that addon too, like the short text and where to
+  report it. If the error happened again through another addon while you were preparing the
+  report, the report names the addon its evidence points at now, unless you picked one yourself.
+  A blocked action with no addon in its stack now says the game named the addon, not that it
+  appears involved.
 - **Bugsy's own errors can be reported to Bugsy.** An error in Bugsy's own code used to be blamed
   on whichever addon called it, or on nobody. It now points at Bugsy, and its report goes to
   Bugsy's page. Bugsy is also in the addon list of "Report a problem", for a Bugsy problem that
   shows no error. Errors from other addons are attributed as before.
-- **A damaged or oversized history no longer slows Bugsy down.** When Bugsy loads errors saved by
-  an older or damaged copy, it keeps them within the same limits as new ones: at most 300 problems
-  (the oldest go first, as usual), five examples a problem, and error text cut to the usual length.
-  The JSON report counts what was left out.
-
 - **Changing the window's look no longer builds it again each time.** Choosing the look that's
   already on does nothing, and switching back to a look reuses the window it had. The window keeps
   its place, size, search, selection and the report you were writing.
-- **A [View] link in the chat line.** When Bugsy catches a new problem, its chat line now ends
-  with [View]: click it to open Bugsy's window on that problem, without typing a command.
-
+- **A damaged or oversized history no longer slows Bugsy down.** When Bugsy loads errors saved by
+  an older or damaged copy, it keeps them within the history's usual limits: at most 300 problems
+  (the oldest unmuted ones go first, as usual), five examples a problem, and error text cut to the
+  usual length. The JSON report counts what was left out.
 - **Bug reports say truthfully whether they include local variables.** What a report says now
   depends on what it actually holds, not on the setting today. Errors caught while locals were on
   keep them, and the report no longer says they're "off". Errors caught while locals were off say
@@ -24,9 +34,9 @@
   too large and its locals are removed, nothing claims they're still there.
 - **Your other characters' names are replaced too.** An error caught on one character and
   reported from another no longer keeps the first one's name or realm, even when one problem was
-  caught on several of your characters. Bugsy learns each character when you play it. For errors
-  caught before this update, the report says that a name of a character you haven't played since
-  may remain, also next to the text you copy. Realm names are replaced only when the game still
+  caught on several of your characters. Bugsy learns each character when you play it, and
+  remembers the last 50. For errors caught before this update, the report says that a name of a
+  character you haven't played since may remain, also next to the text you copy. Realm names are replaced only when the game still
   gives them. It hides them now, so the report says a realm name can remain.
 - **Copy details replaces your names too**, like a bug report, and says whether the copy includes
   local variables. The technical details still show the error as it was stored, and say that the
@@ -77,14 +87,6 @@
 - **Another addon's broken error-handler replacement can't break Bugsy's catching.** If the
   check of which handler is installed fails, Bugsy counts it as an internal failure and still
   records the error and passes it on.
-- **A report says who picked the addon.** Copying a report straight away no longer calls the addon
-  Bugsy points at "the player's choice": the report says it's Bugsy's reading. Picking it yourself
-  in Prepare report, even when it was already selected, makes it your choice. If you change it to
-  another addon, the report's title now names that addon too, like the short text and where to
-  report it. If the error happened again through another addon while you were preparing the
-  report, the report names the addon its evidence points at now, unless you picked one yourself.
-  A blocked action with no addon in its stack now says the game named the addon, not that it
-  appears involved.
 
 ## v0.1.0
 
