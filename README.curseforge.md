@@ -8,8 +8,8 @@ the diagnostics ready to paste into a bug report. It replaces your error collect
 ## Quiet until you need it
 
 Bugsy catches Lua errors, warnings and blocked actions from the moment it loads. A new problem
-gets one chat line and a short sound, never a window. Click **[View]** on that line to open Bugsy
-on the problem.
+gets one chat line and a short sound, never a window; problems within 10 seconds share one line.
+Click **[View]** on that line to open Bugsy on the newest problem it announces.
 
 ## Which addon, and how sure
 
@@ -21,8 +21,9 @@ updated. It never turns anything off itself.
 ## A bug report in one click
 
 **Copy for a bug report** gives the diagnostics ready to paste: Markdown for a GitHub issue, or a
-short text for a comment like this page's. Your character names are replaced, and the report shows
-you everything before you copy it. Bugsy never sends anything anywhere.
+short text for a comment like this page's. The names of the characters Bugsy knows are replaced,
+and the report shows you everything before you copy it, so you can check it for any other name.
+Bugsy never sends anything anywhere.
 
 ![Report a problem, in the WoW Forever look](https://media.forgecdn.net/attachments/2231/14/report-png.png)
 
@@ -36,12 +37,13 @@ look.
 
 ## New in 1.0.0
 
-- **[View]** in the chat line opens Bugsy on the new problem.
+- **[View]** in the chat line opens Bugsy on the newest problem it announces.
 - A report says whether the addon is Bugsy's reading or your own choice, and names the same addon
   everywhere.
 - Bugsy's own errors are reported to Bugsy, and Bugsy is in Report a problem's addon list.
 - Errors caught just before a reload or logout are kept.
-- All your characters' names are replaced in reports, not only the one you're playing.
+- Reports replace the names of your other characters too, not only the one you're playing: the
+  last 50 you've played with Bugsy, and the ones that caught the report's errors.
 - Switching looks keeps the window's place, size, search and your report.
 - Many fixes: the full list is in the changelog.
 

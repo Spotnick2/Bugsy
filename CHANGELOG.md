@@ -6,7 +6,8 @@ New: a [View] link in the chat line, reports that say who picked the addon, and 
 errors reported to Bugsy. Then many fixes, most of them found by a full audit of v0.1.0.
 
 - **A [View] link in the chat line.** When Bugsy catches a new problem, its chat line now ends
-  with [View]: click it to open Bugsy's window on that problem, without typing a command.
+  with [View]: click it to open Bugsy's window on that problem, without typing a command. When
+  several problems share one line (within 10 seconds), it opens the newest.
 - **A report says who picked the addon.** Copying a report straight away no longer calls the addon
   Bugsy points at "the player's choice": the report says it's Bugsy's reading. Picking it yourself
   in Prepare report, even when it was already selected, makes it your choice. If you change it to
@@ -23,9 +24,9 @@ errors reported to Bugsy. Then many fixes, most of them found by a full audit of
   already on does nothing, and switching back to a look reuses the window it had. The window keeps
   its place, size, search, selection and the report you were writing.
 - **A damaged or oversized history no longer slows Bugsy down.** When Bugsy loads errors saved by
-  an older or damaged copy, it keeps them within the same limits as new ones: at most 300 problems
-  (the oldest go first, as usual), five examples a problem, and error text cut to the usual length.
-  The JSON report counts what was left out.
+  an older or damaged copy, it keeps them within the history's usual limits: at most 300 problems
+  (the oldest unmuted ones go first, as usual), five examples a problem, and error text cut to the
+  usual length. The JSON report counts what was left out.
 - **Bug reports say truthfully whether they include local variables.** What a report says now
   depends on what it actually holds, not on the setting today. Errors caught while locals were on
   keep them, and the report no longer says they're "off". Errors caught while locals were off say
@@ -33,9 +34,9 @@ errors reported to Bugsy. Then many fixes, most of them found by a full audit of
   too large and its locals are removed, nothing claims they're still there.
 - **Your other characters' names are replaced too.** An error caught on one character and
   reported from another no longer keeps the first one's name or realm, even when one problem was
-  caught on several of your characters. Bugsy learns each character when you play it. For errors
-  caught before this update, the report says that a name of a character you haven't played since
-  may remain, also next to the text you copy. Realm names are replaced only when the game still
+  caught on several of your characters. Bugsy learns each character when you play it, and
+  remembers the last 50. For errors caught before this update, the report says that a name of a
+  character you haven't played since may remain, also next to the text you copy. Realm names are replaced only when the game still
   gives them. It hides them now, so the report says a realm name can remain.
 - **Copy details replaces your names too**, like a bug report, and says whether the copy includes
   local variables. The technical details still show the error as it was stored, and say that the

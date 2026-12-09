@@ -9,8 +9,9 @@ and its viewer.
 ## What it does
 
 - **Catches** Lua errors, warnings and blocked actions from the moment it loads, quietly: one chat
-  line and a short sound when a new problem shows up. The line ends with **[View]**, which opens
-  Bugsy on that problem. It never opens a window by itself.
+  line and a short sound when a new problem shows up (problems within 10 seconds share one line).
+  The line ends with **[View]**, which opens Bugsy on the newest problem it announces. It never
+  opens a window by itself.
 - **Shows which addon appears involved** in each problem, with the addon's icon, how often it
   happened and when. Bugsy says how sure it is ("cause unconfirmed"), and keeps what WoW named,
   the addons in the stack and its own reading apart. A report says whether the addon is Bugsy's
@@ -65,18 +66,21 @@ the problems, This session or History, with a search; the right one shows the se
   loads early.
 - **Blizzard's blocked-action popup is hidden**, and with it its Disable button: turn an addon off
   in the AddOns list instead, or bring the popups back with `/bugsy popups show`.
-- **Bugsy keeps up to 300 problems**, the oldest making room for new ones, and adds at most 150
-  new ones a session: past that, new errors are only counted. A history saved by an older or
-  damaged copy is held to the same limits when it loads.
+- **Bugsy keeps up to 300 problems**, the oldest making room for new ones (muted ones last), and
+  adds at most 150 new ones a session: past that, new errors are only counted. A history saved by
+  an older or damaged copy loads within the 300-problem limit, its oldest unmuted problems removed
+  first, with each problem's examples and text held to the usual sizes.
 - **Local variables are off by default**: they can contain names and messages.
 
 ## Privacy
 
-Everything stays on your computer. A report replaces the names of your characters: each one
-you've played with Bugsy, so an error caught on one and reported from another is covered too.
-Realm names are replaced when the game still gives them; it hides them since a November 2026
-hotfix, so the report says a realm name can remain. A report can't remove other players' names
-that an error message may contain, so it shows you everything before you copy it.
+Everything stays on your computer. A report replaces the names of the characters Bugsy knows: the
+one you're playing, the last 50 you've played with Bugsy, and the ones that caught the errors in
+the report, so an error caught on one character and reported from another is covered too. Realm
+names are replaced when the game still gives them; it hides them since a November 2026 hotfix, so
+the report says a realm name can remain. A name Bugsy doesn't know can remain: another player's,
+or one of your characters you haven't played in a long time that an error message mentions. The
+report shows you everything before you copy it, so check it for names before you share it.
 
 ## Bug reports
 
