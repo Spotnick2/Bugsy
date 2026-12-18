@@ -35,6 +35,10 @@ and its viewer.
 
 `/bugsy`, the minimap button or the minimap's addon menu opens the window. The left column lists
 the problems, This session or History, with a search; the right one shows the selected problem.
+The search looks in the addon's name, the problem and the newest captured example's text, stack
+and local variables (during a flood, repeats can be counted without a new example). Every word you
+type must be found, in any order. Case doesn't matter for plain letters; accented letters match
+across case when the game's own case folding handles them, and must match their case otherwise.
 
 | Command | What it does |
 |---|---|

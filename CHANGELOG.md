@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## v1.1.0 - 2026-12-17
 
-- **Search finds accented words in any case.** On a localized client, typing "öffnen" now finds
-  "Öffnen" in an error, and the same goes for the addon picker in "Prepare report". Several words
-  each have to be found, in any order, and the search now also looks in the local variables
-  captured with the error.
+A better search: several words, local variables, and accented letters in any case where the game
+folds them.
+
+- **A better search**, in the problem list and the addon picker in "Prepare report". Several
+  words each have to be found, in any order, and the problem search now also looks in the local
+  variables captured with the error. Case is ignored through the game's own case folding when it
+  works, so accented capitals can match a lower-case search; when it doesn't, accented letters
+  must match their case, as before.
 
 ## v1.0.0 - 2026-12-08
 

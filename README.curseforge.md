@@ -35,17 +35,15 @@ sync: three guided steps, a searchable addon picker, and your game and addon ver
 **WoW Forever**, and **Pearl Glass** with a Glass addon loaded. With Glass UI, Bugsy follows its
 look.
 
-## New in 1.0.0
+## New in 1.1.0
 
-- **[View]** in the chat line opens Bugsy on the newest problem it announces.
-- A report says whether the addon is Bugsy's reading or your own choice, and names the same addon
-  everywhere.
-- Bugsy's own errors are reported to Bugsy, and Bugsy is in Report a problem's addon list.
-- Errors caught just before a reload or logout are kept.
-- Reports replace the names of your other characters too, not only the one you're playing: the
-  last 50 you've played with Bugsy, and the ones that caught the report's errors.
-- Switching looks keeps the window's place, size, search and your report.
-- Many fixes: the full list is in the changelog.
+- **A better search**, in the problem list and the addon picker: every word you type must be
+  found, in any order. Accented letters can match across case too, through the game's own case
+  folding when it handles them.
+- The problem search also looks in the local variables captured with an error.
+
+1.0.0 brought the **[View]** link in the chat line, reports that say who picked the addon, and
+many fixes: the full list is in the changelog.
 
 ## Getting started
 
