@@ -240,5 +240,43 @@ check '[ $rc = 0 ]' "draft, another zip: the step succeeds ($(tail -3 "$work/out
 check 'cmp -s "$S/assets/$stored" "$work/run/$ZIP"' "draft, another zip: replaced by the package check built"
 check 'published && manifest_ok' "draft, another zip: published with release.json"
 
+# #83: the same entries, but bytes after the end record's comment. Python reads such a zip;
+# yauzl (WowUp) takes the last end record and rejects it unless its comment ends the file.
+cp "$work/run/$ZIP" "$work/trailing.zip"
+printf 'trailing bytes' >> "$work/trailing.zip"
+"$py" - "$work/run/$ZIP" "$work/commented.zip" <<'PY'
+import shutil, sys, zipfile
+shutil.copy(sys.argv[1], sys.argv[2])
+with zipfile.ZipFile(sys.argv[2], "a") as z:
+    z.comment = b"a valid comment"
+PY
+
+echo "-- a published release whose zip has bytes after its end record: stopped, untouched"
+reset
+step
+cp "$work/trailing.zip" "$S/assets/$stored"
+step; rc=$?
+check '[ $rc != 0 ]' "published, trailing bytes: the run stops"
+check 'grep -q "which is not the package check built" "$work/out.txt"' "published, trailing bytes: it says why"
+check 'cmp -s "$S/assets/$stored" "$work/trailing.zip"' "published, trailing bytes: not replaced"
+
+echo "-- a draft whose zip has bytes after its end record: replaced"
+reset
+step release.json
+cp "$work/trailing.zip" "$S/assets/$stored"
+step; rc=$?
+check '[ $rc = 0 ]' "draft, trailing bytes: the step succeeds ($(tail -3 "$work/out.txt"))"
+check 'cmp -s "$S/assets/$stored" "$work/run/$ZIP"' "draft, trailing bytes: replaced by the package check built"
+check 'published && manifest_ok' "draft, trailing bytes: published with release.json"
+
+echo "-- a draft whose zip has a valid comment: kept"
+reset
+step release.json
+cp "$work/commented.zip" "$S/assets/$stored"
+step; rc=$?
+check '[ $rc = 0 ]' "draft, valid comment: the step succeeds ($(tail -3 "$work/out.txt"))"
+check 'cmp -s "$S/assets/$stored" "$work/commented.zip"' "draft, valid comment: the same zip, kept"
+check 'grep -q "keeping $stored" "$work/out.txt"' "draft, valid comment: it says it kept the zip"
+
 echo "test_release_job: $pass passed, $fail failed"
 [ "$fail" = 0 ]
