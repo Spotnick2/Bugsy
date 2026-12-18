@@ -121,6 +121,20 @@ end
 
 function API.Locale() local f = G("GetLocale"); return f and f() or "enUS" end
 
+-- Text folded for a case-blind search (#84): the client's C_Intl.FoldCase, which knows
+-- accented capitals, then :lower() (all a client without it gets, ASCII only). A fold that
+-- throws or returns anything but a readable string falls back to :lower() alone, and so does
+-- a text with a NUL byte, which a cstring argument would cut there.
+function API.FoldCase(s)
+    local intl = G("C_Intl")
+    local fold = type(intl) == "table" and intl.FoldCase
+    if fold and not s:find("\0", 1, true) then
+        local ok, folded = pcall(fold, s)
+        if ok and Safe.readable(folded) and type(folded) == "string" then s = folded end
+    end
+    return s:lower()
+end
+
 function API.InstanceType()
     local f = G("IsInInstance")
     if not f then return nil end

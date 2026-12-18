@@ -84,8 +84,24 @@ end
 -- The list
 ------------------------------------------------------------
 
--- The searchable text of a problem: its addon (name and title), title, and the newest
--- sample's message and stack (readable text only).
+-- A search's words, folded (#84): each must be found, in any order. Nil for a blank query
+-- (everything matches).
+local function words(query)
+    if type(query) ~= "string" then return nil end
+    local out = {}
+    for w in API.FoldCase(query):gmatch("%S+") do out[#out + 1] = w end
+    return #out > 0 and out or nil
+end
+
+local function hasAll(text, ws)
+    for _, w in ipairs(ws) do
+        if not text:find(w, 1, true) then return false end
+    end
+    return true
+end
+
+-- The searchable text of a problem, folded: its addon (name and title), title, and the
+-- newest sample's message, stack and locals (readable text only).
 local function haystack(p)
     local parts = { p.title or "" }
     local name = M.AddonOf(p)
@@ -94,13 +110,14 @@ local function haystack(p)
     if newest then
         parts[#parts + 1] = Safe.text(newest.message) or ""
         parts[#parts + 1] = Safe.text(newest.stack) or ""
+        parts[#parts + 1] = Safe.text(newest.locals) or ""
     end
-    return table.concat(parts, "\n"):lower()
+    return API.FoldCase(table.concat(parts, "\n"))
 end
 
 function M.Matches(p, query)
-    if type(query) ~= "string" or query:match("^%s*$") then return true end
-    return haystack(p):find(query:lower():match("^%s*(.-)%s*$"), 1, true) ~= nil
+    local ws = words(query)
+    return ws == nil or hasAll(haystack(p), ws)
 end
 
 -- tab: "session" | "history"; scope (history): "all" | "previous".
@@ -215,11 +232,11 @@ function M.AddonChoices(include)
 end
 
 function M.SearchAddons(list, query)
-    if type(query) ~= "string" or query:match("^%s*$") then return list end
-    local q = query:lower():match("^%s*(.-)%s*$")
+    local ws = words(query)
+    if not ws then return list end
     local out = {}
     for _, a in ipairs(list) do
-        if a.title:lower():find(q, 1, true) or a.name:lower():find(q, 1, true) then out[#out + 1] = a end
+        if hasAll(API.FoldCase(a.title .. "\n" .. a.name), ws) then out[#out + 1] = a end
     end
     return out
 end

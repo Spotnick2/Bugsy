@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Search finds accented words in any case.** On a localized client, typing "öffnen" now finds
+  "Öffnen" in an error, and the same goes for the addon picker in "Prepare report". Several words
+  each have to be found, in any order, and the search now also looks in the local variables
+  captured with the error.
+
 ## v1.0.0 - 2026-12-08
 
 New: a [View] link in the chat line, reports that say who picked the addon, and Bugsy's own
