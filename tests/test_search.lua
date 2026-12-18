@@ -64,12 +64,23 @@ check(M.Matches(p, "FEHLER beim"), "a FoldCase returning nil: ASCII still folds"
 withFold(function() return 42 end)
 check(M.Matches(p, "fehler"), "a FoldCase returning a number: ASCII still folds")
 
--- A NUL byte: never handed to FoldCase (a cstring would cut the text there).
-local seen
-withFold(function(s) seen = s; return s:sub(1, (s:find("\0", 1, true) or #s + 1) - 1) end)
+-- A NUL byte: never handed to FoldCase (a cstring would cut the text there), and it only
+-- splits the folding, never turns it off (Codex on #85). The fake cuts at a NUL, as a cstring.
+local gotNul = false
+withFold(function(s)
+    if s:find("\0", 1, true) then gotNul = true end
+    s = s:sub(1, (s:find("\0", 1, true) or #s + 1) - 1)
+    return (s:gsub("\195[\132\137\150]", FOLD))
+end)
 local nul = problem({ title = "a\0b", message = "after the NUL: Tail" })
 check(M.Matches(nul, "tail"), "the text after a NUL is still searched")
-check(seen == nil or not seen:find("\0", 1, true), "FoldCase never got the NUL")
+local clean = problem({ title = "x", message = "Fehler beim \195\150ffnen", locals = "name = \"a\0b\"" })
+check(M.Matches(clean, "\195\182ffnen"), "a NUL in the locals: the clean message still folds accents")
+check(M.Matches(clean, "name"), "and the locals are still searched")
+local split = problem({ title = "vor\0\195\132rzte\0nach" })
+check(M.Matches(split, "\195\164rzte"), "accents between two NULs still fold")
+check(M.Matches(split, "nach") and M.Matches(split, "vor"), "and the text on each side is kept")
+check(not gotNul, "FoldCase never got a NUL")
 
 -- The addon picker: title or folder, folded, every word.
 withFold()
