@@ -476,8 +476,10 @@ under "Possible explanation (not a diagnosis)". Initial rules, worded to their e
   the published alias `BugsyFrame`). A compact header (the hat, Bugsy, the look menu, settings,
   close), two columns, and a status footer.
   - **The problems** (a third): tabs **This session** / **History** (all or the previous session),
-    a search over the addon's name and title, the problem's title and the newest sample's message
-    and stack, and "Show muted (n)" as a secondary control. Each row: the addon's own icon (its TOC
+    a search over the addon's name and title, the problem's title and the newest sample's message,
+    stack and locals (every word, in any order, case folded by `C_Intl.FoldCase` when the client has
+    it so accented capitals match, else ASCII only: #84), and "Show muted (n)" as a secondary
+    control. Each row: the addon's own icon (its TOC
     `IconTexture`) and title, or an honest "Unknown source"; a one-line summary; a count badge; a
     relative last-seen time; "out of date" when the addon was made for an older client. A search
     or filter never leaves a hidden problem selected (`Model.KeepSelection`).
