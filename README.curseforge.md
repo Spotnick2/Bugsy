@@ -37,9 +37,9 @@ look.
 
 ## New in 1.1.0
 
-- **A better search**, in the problem list and the addon picker: case doesn't matter, accented
-  letters included, so "öffnen" finds "Öffnen" on a German client. Every word you type must be
-  found, in any order.
+- **A better search**, in the problem list and the addon picker: every word you type must be
+  found, in any order. Accented letters can match across case too, through the game's own case
+  folding when it handles them.
 - The problem search also looks in the local variables captured with an error.
 
 1.0.0 brought the **[View]** link in the chat line, reports that say who picked the addon, and
